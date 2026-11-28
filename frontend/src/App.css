@@ -1,0 +1,86 @@
+#root {
+  min-height: 100vh;
+}
+
+.workspace-switcher {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+}
+
+.workspace-switcher .button {
+  min-height: 33px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.workspace-switcher .button.active {
+  border-color: var(--yellow);
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.workspace-switcher .button.active:hover {
+  background: var(--yellow);
+}
+
+.cashier-topline .workspace-switcher {
+  margin-left: auto;
+}
+
+.cashier-topline > span {
+  margin-left: auto;
+}
+
+.cashier-topline > span + .workspace-switcher {
+  margin-left: 0;
+}
+
+.empty-state h2 {
+  margin-bottom: 8px;
+}
+
+.empty-state .button {
+  margin-top: 8px;
+}
+
+.store-footer {
+  margin-top: 24px;
+}
+
+@media (max-width: 720px) {
+  .topbar .workspace-switcher {
+    order: 4;
+    flex: 1;
+    justify-content: center;
+  }
+
+  .topbar .workspace-switcher .button {
+    flex: 1;
+    padding: 0 5px;
+  }
+
+  .topbar .cart-top {
+    order: 5;
+  }
+
+  .cashier-topline {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 14px;
+  }
+
+  .cashier-topline > span {
+    margin-left: 0;
+  }
+
+  .cashier-topline .workspace-switcher {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .cashier-topline .workspace-switcher .button {
+    flex: 1;
+  }
+}

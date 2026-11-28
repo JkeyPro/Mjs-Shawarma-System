@@ -1,0 +1,9 @@
+{
+  "name": "mjs-shawarma-system",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "lint": "npm --prefix frontend run lint",
+    "build": "npm --prefix frontend run build"
+  }
+}
