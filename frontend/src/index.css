@@ -1,15 +1,1 @@
-:root {
-  font-family: system-ui, "Segoe UI", sans-serif;
-  color: #25211f;
-  background: #faf8f5;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
-}
+@import './styles/global.css';

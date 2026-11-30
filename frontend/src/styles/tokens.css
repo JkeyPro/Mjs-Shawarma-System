@@ -1,0 +1,14 @@
+:root {
+  --red: #ed0808;
+  --red-dark: #c90000;
+  --yellow: #ffd900;
+  --yellow-soft: #fff3bb;
+  --cream: #fffaf2;
+  --cream-deep: #f7efe5;
+  --ink: #2b211e;
+  --muted: #8c817b;
+  --line: #eee5db;
+  --white: #fff;
+  --green: #17834e;
+  --shadow: 0 8px 26px rgb(52 32 19 / 5%);
+}

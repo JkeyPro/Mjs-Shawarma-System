@@ -1,7 +1,7 @@
-# Mjs Shawarma System
+# MJ's Shawarma System
 
-A starter workspace for a JavaScript/JSX React frontend and a Laravel REST API,
-with PostgreSQL/PostGIS for local development.
+React JavaScript/JSX frontend and Laravel REST API with PostgreSQL/PostGIS,
+customer and staff workflows, point-of-sale operations, and Manager workspaces.
 
 ## Requirements
 
@@ -19,7 +19,10 @@ be installed on the host.
    Copy-Item .env.example .env
    ```
 
-   Change `POSTGRES_PASSWORD` in `.env` if you want a different local password.
+   Set distinct, non-empty local passwords for `POSTGRES_PASSWORD`,
+   `SHAWARMA_APP_PASSWORD`, `SHAWARMA_MIGRATOR_PASSWORD`, and
+   `SHAWARMA_TEST_PASSWORD`. Keep these values in the ignored `.env` file and
+   never commit them.
 
 2. Generate a fresh Laravel project in `backend/`:
 
@@ -35,7 +38,19 @@ be installed on the host.
    docker compose up --build db backend
    ```
 
-4. In a separate terminal, start the frontend:
+4. Generate the application key, then run migrations through the dedicated
+   migration user:
+
+   ```powershell
+   docker compose exec backend php artisan key:generate
+   docker compose --profile migration run --rm backend-migrate
+   ```
+
+   On a new database volume, initialization creates the application, migration,
+   and test roles plus the separate `shawarma_test` database. It enables PostGIS
+   in both databases. Existing volumes are not reinitialized.
+
+5. In a separate terminal, start the frontend:
 
    ```powershell
    Set-Location frontend
@@ -55,7 +70,13 @@ volume is first created.
 Run Laravel migrations from another terminal:
 
 ```powershell
-docker compose exec backend php artisan migrate
+docker compose --profile migration run --rm backend-migrate
+```
+
+Run the PostgreSQL test suite only against the dedicated test database:
+
+```powershell
+docker compose --profile test run --rm backend-test
 ```
 
 Stop the services with `Ctrl+C`. To start them detached, use
@@ -74,5 +95,7 @@ docker-compose.yml         Local API and database services
 ```
 
 The frontend talks to the API through the Axios client in `frontend/src/api/`.
-Sanctum authentication and production deployment are the next setup stages;
-Redis is intentionally omitted until the app needs it.
+Sanctum uses same-site browser sessions. Redis is intentionally omitted until
+the app needs it. The Nginx configuration is a starting point only; production
+TLS, deployment orchestration, secrets management, monitoring, and tested
+backup/recovery procedures still require deployment-specific setup.
