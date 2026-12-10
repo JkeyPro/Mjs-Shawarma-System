@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { MapPin, Wallet } from 'lucide-react'
 import { api } from '../../../api/client.js'
 import { useAuth } from '../../../auth/useAuth.js'
+import { announceCartUpdated } from '../cartEvents.js'
+import CheckoutAddressModal from '../components/CheckoutAddressModal.jsx'
+import './CheckoutPage.css'
 
 const peso = new Intl.NumberFormat('en-PH', {
   style: 'currency',
@@ -11,16 +15,19 @@ const peso = new Intl.NumberFormat('en-PH', {
 export default function CheckoutPage({ onNavigate }) {
   const { user, loading } = useAuth()
   const [addresses, setAddresses] = useState([])
+  const [barangays, setBarangays] = useState([])
+  const [customerProfile, setCustomerProfile] = useState(null)
+  const [addressModalOpen, setAddressModalOpen] = useState(false)
   const [cart, setCart] = useState(null)
   const [gcashInstructions, setGcashInstructions] = useState(null)
   const [selectedAddressId, setSelectedAddressId] = useState('')
-  const [promotionText, setPromotionText] = useState('')
-  const [promotionCodes, setPromotionCodes] = useState([])
   const [quoteResult, setQuoteResult] = useState(null)
+  const [selectedLocationId, setSelectedLocationId] = useState('')
   const quote = quoteResult?.addressId === selectedAddressId ? quoteResult.data : null
   const [paymentMethod, setPaymentMethod] = useState('cod')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const submitInFlight = useRef(false)
 
   useEffect(() => {
     if (!user?.customer_profile) return
@@ -29,16 +36,29 @@ export default function CheckoutPage({ onNavigate }) {
       api.get('/cart'),
       api.get('/addresses'),
       api.get('/payment-instructions/gcash'),
+      api.get('/delivery/barangays'),
+      api.get('/account/profile'),
     ])
-      .then(([cartResponse, addressResponse, gcashResponse]) => {
+      .then(([cartResponse, addressResponse, gcashResponse, barangayResponse, profileResponse]) => {
         if (!active) return
         setCart(cartResponse.data.cart)
+        announceCartUpdated({ itemCount: cartResponse.data.summary?.item_count })
         setGcashInstructions(gcashResponse.data)
         if (!gcashResponse.data.configured) setPaymentMethod('cod')
         const currentAddresses = addressResponse.data.addresses
         setAddresses(currentAddresses)
+        setBarangays(barangayResponse.data.barangays)
+        setCustomerProfile(profileResponse.data.profile)
+        let rememberedAddressId = ''
+        try {
+          rememberedAddressId = window.localStorage.getItem(`checkout-address-${user.customer_profile.id}`) ?? ''
+        } catch {
+          // Continue with the server's default address when browser storage is unavailable.
+        }
         const defaultAddress = currentAddresses.find((address) => address.is_default)
-        setSelectedAddressId(String(defaultAddress?.id ?? currentAddresses[0]?.id ?? ''))
+        const rememberedAddress = currentAddresses.find((address) => String(address.id) === rememberedAddressId)
+        setSelectedAddressId(String(rememberedAddress?.id ?? defaultAddress?.id ?? currentAddresses[0]?.id ?? ''))
+        if (!currentAddresses.length) setAddressModalOpen(true)
       })
       .catch((requestError) => {
         if (active) setError(requestError.response?.data?.message ?? 'Checkout information could not be loaded.')
@@ -53,11 +73,14 @@ export default function CheckoutPage({ onNavigate }) {
     let active = true
     api.post('/checkout/quote', {
       address_id: Number(selectedAddressId),
-      promotion_codes: promotionCodes,
     })
       .then(({ data }) => {
         if (active) {
           setQuoteResult({ addressId: selectedAddressId, data: data.quote })
+          const options = data.quote.eligible_locations ?? []
+          setSelectedLocationId((current) => options.some((option) => String(option.location_id) === current)
+            ? current
+            : String(options[0]?.location_id ?? ''))
           setError('')
         }
       })
@@ -68,27 +91,34 @@ export default function CheckoutPage({ onNavigate }) {
         }
       })
     return () => { active = false }
-  }, [selectedAddressId, promotionCodes])
-
-  const applyPromotions = () => {
-    const codes = [...new Set(promotionText.split(',').map((code) => code.trim()).filter(Boolean))]
-    if (codes.length > 2) {
-      setError('At most one product promotion and one free-delivery promotion may be applied.')
-      return
-    }
-    setError('')
-    setPromotionCodes(codes)
-  }
+  }, [selectedAddressId])
 
   const submitOrder = async () => {
+    if (submitInFlight.current) return
+    if (!selectedAddressId) {
+      setError('Choose or add a delivery address before placing your order.')
+      setAddressModalOpen(true)
+      return
+    }
+    if (!['cod', 'gcash'].includes(paymentMethod) || (paymentMethod === 'gcash' && !gcashInstructions?.configured)) {
+      setError('Choose an available payment method before placing your order.')
+      return
+    }
+    if (!selectedLocationId || !quote?.can_submit) {
+      setError('Review your delivery option and order total before placing your order.')
+      return
+    }
+    submitInFlight.current = true
     setBusy(true)
     setError('')
     try {
       await api.post('/checkout', {
         address_id: Number(selectedAddressId),
         payment_method: paymentMethod,
-        promotion_codes: promotionCodes,
+        selected_location_id: Number(selectedLocationId),
       })
+      setCart((current) => current ? { ...current, items: [] } : current)
+      announceCartUpdated({ itemCount: 0 })
       onNavigate('tracking')
     } catch (requestError) {
       setError(
@@ -97,20 +127,23 @@ export default function CheckoutPage({ onNavigate }) {
         ?? 'Checkout could not be completed. Please review your cart and try again.',
       )
     } finally {
+      submitInFlight.current = false
       setBusy(false)
     }
   }
 
-  if (loading) return <main className="page"><p role="status">Checking your account…</p></main>
+  if (loading) return <main className="page checkout-page"><p role="status">Checking your account…</p></main>
   if (!user?.customer_profile) {
-    return <main className="page"><section className="panel panel-pad"><h1>Sign in to check out</h1><p className="subtitle">Your cart is connected to your customer account.</p><Link className="button" to="/login?returnTo=%2Fcheckout">Sign in</Link></section></main>
+    return <main className="page checkout-page"><section className="panel panel-pad"><h1>Sign in to check out</h1><p className="subtitle">Your cart is connected to your customer account.</p><Link className="button" to="/login?returnTo=%2Fcheckout">Sign in</Link></section></main>
   }
   if (!cart?.items?.length && !error) {
-    return <main className="page"><section className="panel panel-pad"><h1>Your cart is empty</h1><button className="button" onClick={() => onNavigate('menu')} type="button">Browse the menu</button></section></main>
+    return <main className="page checkout-page"><section className="panel panel-pad"><h1>Your cart is empty</h1><button className="button" onClick={() => onNavigate('menu')} type="button">Browse the menu</button></section></main>
   }
 
+  const selectedAddress = addresses.find((address) => String(address.id) === selectedAddressId)
+
   return (
-    <main className="page">
+    <main className="page checkout-page">
       <div className="page-heading">
         <div><h1>Checkout</h1><p className="subtitle">Your delivery address and total are verified by the server.</p></div>
       </div>
@@ -118,33 +151,45 @@ export default function CheckoutPage({ onNavigate }) {
       <div className="checkout-layout">
         <div className="grid">
           <section className="panel panel-pad">
-            <div className="row"><h2>Delivery address</h2><Link className="text-button" to="/account">Manage addresses</Link></div>
-            {!addresses.length
-              ? <p className="muted">Add and confirm a covered delivery address before ordering.</p>
-              : addresses.map((address) => (
-                <label className={`address-choice ${String(address.id) === selectedAddressId ? 'selected' : ''}`} key={address.id}>
-                  <input checked={String(address.id) === selectedAddressId} name="address" onChange={() => setSelectedAddressId(String(address.id))} type="radio" />
-                  <span><strong>{address.label || address.recipient_full_name}</strong><br />{address.full_address}, {address.barangay?.name}</span>
-                  {address.is_default && <small className="pill yellow">Default</small>}
-                </label>
-              ))}
+            <div className="row"><h2>Delivery address</h2><button className="text-button" onClick={() => setAddressModalOpen(true)} type="button">{selectedAddress ? 'Change address' : 'Choose address'}</button></div>
+            {selectedAddress ? (
+              <div className="checkout-address-summary">
+                <div className="checkout-address-summary-copy">
+                  <strong><MapPin aria-hidden="true" size={16} /> {selectedAddress.label || selectedAddress.full_address}</strong>
+                  <span>{selectedAddress.full_address}, {selectedAddress.barangay?.name}, Tagum City</span>
+                  <span>{selectedAddress.recipient_mobile_number}</span>
+                </div>
+                <button className="button ghost small checkout-change-address" onClick={() => setAddressModalOpen(true)} type="button">Change</button>
+              </div>
+            ) : (
+              <div className="checkout-select-address-prompt"><span>Add a confirmed Tagum City delivery address to see available options.</span><button className="button small" onClick={() => setAddressModalOpen(true)} type="button">Choose address</button></div>
+            )}
           </section>
           <section className="panel panel-pad">
-            <h2>Promotion codes</h2>
-            <div className="promotion-entry">
-              <input className="input" onChange={(event) => setPromotionText(event.target.value)} placeholder="Enter codes, separated by commas" value={promotionText} />
-              <button className="button ghost" onClick={applyPromotions} type="button">Apply</button>
-            </div>
-            <p className="small-text muted">Promotions are checked for your account and current cart. Product and free-delivery promotions may combine.</p>
+            <div className="row"><h2>Fulfillment option</h2><span className="small-text muted">Recommended by road distance</span></div>
+            {!quote?.eligible_locations?.length
+              ? <p className="muted">Available options will appear after your address and cart are checked.</p>
+              : <div className="fulfillment-options">
+                {quote.eligible_locations.map((option, index) => (
+                  <label className={`fulfillment-choice ${String(option.location_id) === selectedLocationId ? 'selected' : ''}`} key={`${option.location_id}-${option.mobile_cart_id ?? 'branch'}`}>
+                    <input checked={String(option.location_id) === selectedLocationId} name="fulfillment_location" onChange={() => setSelectedLocationId(String(option.location_id))} type="radio" />
+                    <span>
+                      <strong>{index === 0 ? 'Recommended · ' : ''}{option.mobile_cart_code || option.location_name}</strong><br />
+                      <small className="muted">{option.mobile_cart_code ? `${option.location_name} · ` : ''}{option.distance_label}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>}
+            <p className="small-text muted">You can choose another available option. The server confirms its inventory and active deployment when you place the order.</p>
           </section>
           <section className="panel panel-pad">
-            <h2>Payment method</h2>
+            <h2><Wallet aria-hidden="true" size={19} /> Payment method</h2>
             <label className={`payment-choice ${paymentMethod === 'cod' ? 'selected' : ''}`}>
-              <input checked={paymentMethod === 'cod'} name="payment_method" onChange={() => setPaymentMethod('cod')} type="radio" value="cod" />
+              <input checked={paymentMethod === 'cod'} name="payment_method" onChange={() => { setPaymentMethod('cod'); setError('') }} type="radio" value="cod" />
               <span><strong>Cash on delivery</strong><br /><small className="muted">Pay when your order arrives.</small></span>
             </label>
             <label className={`payment-choice ${paymentMethod === 'gcash' ? 'selected' : ''}`}>
-              <input checked={paymentMethod === 'gcash'} disabled={!gcashInstructions?.configured} name="payment_method" onChange={() => setPaymentMethod('gcash')} type="radio" value="gcash" />
+              <input checked={paymentMethod === 'gcash'} disabled={!gcashInstructions?.configured} name="payment_method" onChange={() => { setPaymentMethod('gcash'); setError('') }} type="radio" value="gcash" />
               <span>
                 <strong>Manual GCash</strong><br />
                 {gcashInstructions?.configured
@@ -155,31 +200,53 @@ export default function CheckoutPage({ onNavigate }) {
           </section>
         </div>
         <aside className="panel panel-pad order-summary">
-          <h2>Price breakdown</h2>
+          <h2>Total</h2>
           <SummaryRow label="Food subtotal" value={quote?.food_subtotal} />
-          <SummaryRow label="Product discount" value={quote?.product_discount} negative />
-          <SummaryRow label="Delivery fee" value={quote?.delivery_fee} />
-          <SummaryRow label="Free-delivery discount" value={quote?.free_delivery_discount} negative />
-          <hr className="divider" />
-          <div className="summary-row"><strong>Total</strong><strong className="summary-total">{peso.format(Number(quote?.final_total ?? 0))}</strong></div>
+          {selectedLocationId && quote?.eligible_locations?.some((option) => String(option.location_id) === selectedLocationId) && (
+            <>
+              <SummaryRow label="Delivery fee" value={quote?.delivery_fee} />
+              <hr className="divider" />
+              <div className="summary-row"><strong>Order total</strong><strong className="summary-total">{peso.format(Number(quote?.final_total ?? 0))}</strong></div>
+            </>
+          )}
           {quote?.minimum_order_enabled && <p className="small-text muted">Minimum eligible food subtotal: {peso.format(Number(quote.minimum_order_amount))}</p>}
           {quote && !quote.minimum_order_met && <p className="form-error">The eligible food subtotal does not meet the minimum order amount.</p>}
           {quote && quote.eligible_location_count === 0 && <p className="form-error">No active location currently has enough ingredients for this order.</p>}
           {paymentMethod === 'gcash' && <p className="small-text muted">No payment is processed by this website. After checkout, submit your payment reference and proof from your order history.</p>}
-          <button className="button block" disabled={!quote?.can_submit || !selectedAddressId || busy || (paymentMethod === 'gcash' && !gcashInstructions?.configured)} onClick={submitOrder} type="button">
+          <button aria-busy={busy} className="button block" disabled={!quote?.can_submit || !selectedLocationId || !selectedAddressId || busy || (paymentMethod === 'gcash' && !gcashInstructions?.configured)} onClick={submitOrder} type="button">
             {busy ? 'Submitting…' : 'Place order'}
           </button>
         </aside>
       </div>
+      {addressModalOpen && (
+        <CheckoutAddressModal
+          addresses={addresses}
+          barangays={barangays}
+          mobileNumber={customerProfile?.mobile_number ?? ''}
+          onAddressesChange={setAddresses}
+          onClose={() => setAddressModalOpen(false)}
+          onSelect={(addressId) => {
+            setSelectedAddressId(addressId)
+            try {
+              window.localStorage.setItem(`checkout-address-${user.customer_profile.id}`, addressId)
+            } catch {
+              // Address selection still works for this checkout if storage is unavailable.
+            }
+            setAddressModalOpen(false)
+            setError('')
+          }}
+          selectedAddressId={selectedAddressId}
+        />
+      )}
     </main>
   )
 }
 
-function SummaryRow({ label, value, negative = false }) {
+function SummaryRow({ label, value }) {
   return (
     <div className="summary-row">
       <span>{label}</span>
-      <strong>{negative ? '−' : ''}{peso.format(Number(value ?? 0))}</strong>
+      <strong>{peso.format(Number(value ?? 0))}</strong>
     </div>
   )
 }

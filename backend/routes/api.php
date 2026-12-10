@@ -8,18 +8,19 @@ use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\CustomerOrderController;
 use App\Http\Controllers\CustomerProfileController;
 use App\Http\Controllers\DeliveryController;
-use App\Http\Controllers\KitchenController;
+use App\Http\Controllers\CashierPreparationController;
 use App\Http\Controllers\ManagerCoverageController;
 use App\Http\Controllers\ManagerInventoryController;
 use App\Http\Controllers\ManagerLocationController;
 use App\Http\Controllers\ManagerOperationsController;
+use App\Http\Controllers\ManagerProductCatalogController;
 use App\Http\Controllers\ManagerReportsController;
 use App\Http\Controllers\ManagerStaffController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OrderLifecycleController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PosController;
-use App\Http\Controllers\PromotionController;
+use App\Http\Controllers\ProductImageController;
 use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\RefundController;
 use Illuminate\Support\Facades\Route;
@@ -33,6 +34,8 @@ Route::get('/health', function () {
 
 Route::get('/products', [CatalogController::class, 'index']);
 Route::get('/products/categories', [CatalogController::class, 'categories']);
+Route::get('/products/images/{filename}', [ProductImageController::class, 'show'])
+    ->where('filename', '[A-Za-z0-9.-]+');
 Route::get('/products/{product}', [CatalogController::class, 'show'])->whereNumber('product');
 Route::get('/delivery/barangays', [AddressController::class, 'barangays']);
 Route::get('/payment-instructions/gcash', [PaymentController::class, 'instructions']);
@@ -48,11 +51,7 @@ Route::middleware(['auth:sanctum', 'account.session'])->group(function (): void 
     Route::get('/orders', [CustomerOrderController::class, 'index']);
     Route::get('/orders/{order}', [CustomerOrderController::class, 'show']);
     Route::post('/orders/{order}/reorder', [CustomerOrderController::class, 'reorder']);
-    Route::get('/manager/promotions', [PromotionController::class, 'index']);
-    Route::get('/manager/promotions/{promotion}/usages', [PromotionController::class, 'usages'])
-        ->whereNumber('promotion');
-    Route::post('/manager/promotions', [PromotionController::class, 'store']);
-    Route::put('/manager/promotions/{promotion}', [PromotionController::class, 'update']);
+    Route::get('/manager/overview', [ManagerOperationsController::class, 'overview']);
     Route::get('/manager/orders', [ManagerOperationsController::class, 'orders']);
     Route::put('/manager/orders/{order}/assignment', [ManagerOperationsController::class, 'reassignOrder'])
         ->whereNumber('order');
@@ -76,6 +75,12 @@ Route::middleware(['auth:sanctum', 'account.session'])->group(function (): void 
     Route::post('/manager/inventory/receipts', [ManagerInventoryController::class, 'receive']);
     Route::post('/manager/inventory/transfers', [ManagerInventoryController::class, 'transfer']);
     Route::post('/manager/inventory/adjustments', [ManagerInventoryController::class, 'adjustCount']);
+    Route::get('/manager/products', [ManagerProductCatalogController::class, 'index']);
+    Route::post('/manager/products', [ManagerProductCatalogController::class, 'store']);
+    Route::put('/manager/products/{product}', [ManagerProductCatalogController::class, 'update'])
+        ->whereNumber('product');
+    Route::post('/manager/product-categories', [ManagerProductCatalogController::class, 'storeCategory']);
+    Route::post('/manager/ingredients', [ManagerProductCatalogController::class, 'storeIngredient']);
     Route::get('/manager/staff', [ManagerStaffController::class, 'index']);
     Route::post('/manager/staff', [ManagerStaffController::class, 'store']);
     Route::put('/manager/staff/{employee}/role', [ManagerStaffController::class, 'updateRole'])
@@ -93,7 +98,7 @@ Route::middleware(['auth:sanctum', 'account.session'])->group(function (): void 
     Route::post('/manager/barangays', [ManagerCoverageController::class, 'storeBarangay']);
     Route::put('/manager/barangays/{barangay}', [ManagerCoverageController::class, 'updateBarangay'])
         ->whereNumber('barangay');
-    Route::get('/kitchen/orders', [KitchenController::class, 'orders']);
+    Route::get('/cashier/preparation-orders', [CashierPreparationController::class, 'orders']);
     Route::get('/cart', [CartController::class, 'show']);
     Route::post('/cart/items', [CartController::class, 'storeItem']);
     Route::patch('/cart/items/{cartItem}', [CartController::class, 'updateItem']);
@@ -107,6 +112,7 @@ Route::middleware(['auth:sanctum', 'account.session'])->group(function (): void 
     Route::post('/checkout', [CheckoutController::class, 'store']);
     Route::get('/pos/locations', [PosController::class, 'locations']);
     Route::get('/pos/customers', [PosController::class, 'customers']);
+    Route::get('/pos/dashboard', [PosController::class, 'dashboard']);
     Route::get('/pos/orders', [PosController::class, 'orders']);
     Route::post('/pos/orders', [PosController::class, 'store']);
     Route::post('/pos/orders/{order}/cancel-payment', [PosController::class, 'cancelPendingGcash']);

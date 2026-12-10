@@ -34,6 +34,11 @@ final class ManagerInventoryMovementService
         ): array {
             $this->lockActiveManager($manager);
             $accounts = $this->lockAccounts([$inventoryAccountId]);
+            if ($accounts[$inventoryAccountId]->mobile_cart_id !== null) {
+                throw ValidationException::withMessages([
+                    'inventory_account_id' => 'Restock a mobile cart by transferring stock from the permanent branch.',
+                ]);
+            }
             $this->lockActiveIngredient($ingredientId);
             $balances = $this->lockBalances([(int) $accounts[$inventoryAccountId]->id], $ingredientId);
             $balance = $balances->get($inventoryAccountId);
@@ -96,6 +101,20 @@ final class ManagerInventoryMovementService
         ): array {
             $this->lockActiveManager($manager);
             $accounts = $this->lockAccounts([$sourceAccountId, $targetAccountId]);
+            $targetAccount = $accounts[$targetAccountId];
+            if ($targetAccount->mobile_cart_id !== null) {
+                $sourceAccount = $accounts[$sourceAccountId];
+                $sourceLocationType = $sourceAccount->location_id === null
+                    ? null
+                    : DB::table('locations')
+                        ->where('id', $sourceAccount->location_id)
+                        ->value('location_type');
+                if ($sourceLocationType !== 'permanent_branch') {
+                    throw ValidationException::withMessages([
+                        'source_inventory_account_id' => 'Mobile carts must be restocked from a permanent branch inventory account.',
+                    ]);
+                }
+            }
             $this->lockActiveIngredient($ingredientId);
             $balances = $this->lockBalances(
                 [(int) $accounts[$sourceAccountId]->id, (int) $accounts[$targetAccountId]->id],

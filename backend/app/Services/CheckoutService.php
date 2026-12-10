@@ -6,6 +6,7 @@ use App\Models\CustomerAddress;
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\Routing\RoutingProvider;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -14,11 +15,10 @@ class CheckoutService
 {
     public function __construct(
         private readonly RoutingProvider $routing,
-        private readonly PromotionService $promotions,
         private readonly NotificationService $notifications,
     ) {}
 
-    public function quote(User $user, int $addressId, array $promotionCodes = []): array
+    public function quote(User $user, int $addressId): array
     {
         $profile = $user->customerProfile;
         abort_unless($profile, 403, 'Customer profile is required.');
@@ -27,12 +27,9 @@ class CheckoutService
             ->whereKey($addressId)
             ->where('customer_profile_id', $profile->id)
             ->first();
-        if (! $address
-            || $address->latitude === null
-            || $address->longitude === null
-            || $address->map_pin_confirmed_at === null) {
+        if (! $address) {
             throw ValidationException::withMessages([
-                'address_id' => 'A confirmed geocoded delivery address is required.',
+                'address_id' => 'A valid delivery address is required.',
             ]);
         }
 
@@ -58,7 +55,7 @@ class CheckoutService
 
         $subtotalCents = 0;
         $requiredIngredients = [];
-        $promotionItems = [];
+        $quoteItems = [];
         foreach ($cart->items as $item) {
             $product = $item->product;
             if (! $product || ! $product->is_active || ! $product->is_available) {
@@ -69,7 +66,7 @@ class CheckoutService
 
             $unitPriceCents = $this->moneyToCents((string) $product->base_price);
             $subtotalCents += $unitPriceCents * (int) $item->quantity;
-            $promotionItems[] = [
+            $quoteItems[] = [
                 'product_id' => (int) $item->product_id,
                 'quantity' => (int) $item->quantity,
                 'unit_price_cents' => $unitPriceCents,
@@ -81,12 +78,6 @@ class CheckoutService
             }
         }
 
-        $discounts = $this->promotions->calculate(
-            (int) $profile->id,
-            $promotionItems,
-            $promotionCodes,
-            $deliveryFeeCents,
-        );
         $minimumEnabled = DB::table('app_settings')
             ->where('key', 'minimum_order_enabled')
             ->value('value') === 'true';
@@ -95,29 +86,24 @@ class CheckoutService
                 DB::table('app_settings')->where('key', 'minimum_order_amount')->value('value') ?? '0'
             ))
             : 0;
-        $eligibleSubtotalCents = $subtotalCents - $discounts['product_discount_cents'];
         $eligibleLocations = $this->eligibleCandidates($requiredIngredients);
-        $freeDeliveryDiscountCents = min($deliveryFeeCents, $discounts['free_delivery_discount_cents']);
+        $rankedLocations = $this->rankCandidates($address, $eligibleLocations);
 
         return [
             'items' => array_map(fn ($item): array => [
                 'product_id' => $item['product_id'],
                 'quantity' => $item['quantity'],
                 'unit_price' => $this->centsToMoney($item['unit_price_cents']),
-            ], $promotionItems),
+            ], $quoteItems),
             'food_subtotal' => $this->centsToMoney($subtotalCents),
-            'product_discount' => $this->centsToMoney($discounts['product_discount_cents']),
-            'eligible_food_subtotal' => $this->centsToMoney($eligibleSubtotalCents),
             'delivery_fee' => $this->centsToMoney($deliveryFeeCents),
-            'free_delivery_discount' => $this->centsToMoney($freeDeliveryDiscountCents),
-            'final_total' => $this->centsToMoney(
-                $eligibleSubtotalCents + $deliveryFeeCents - $freeDeliveryDiscountCents
-            ),
+            'final_total' => $this->centsToMoney($subtotalCents + $deliveryFeeCents),
             'minimum_order_enabled' => $minimumEnabled,
             'minimum_order_amount' => $this->centsToMoney($minimumCents),
-            'minimum_order_met' => $eligibleSubtotalCents >= $minimumCents,
-            'eligible_location_count' => count($eligibleLocations),
-            'can_submit' => $eligibleSubtotalCents >= $minimumCents && $eligibleLocations !== [],
+            'minimum_order_met' => $subtotalCents >= $minimumCents,
+            'eligible_location_count' => count($rankedLocations),
+            'eligible_locations' => $rankedLocations,
+            'can_submit' => $subtotalCents >= $minimumCents && $rankedLocations !== [],
         ];
     }
 
@@ -125,9 +111,9 @@ class CheckoutService
         User $user,
         int $addressId,
         string $method,
+        ?int $customerSelectedLocationId = null,
         ?int $managerOverrideLocationId = null,
         ?int $managerOverrideEmployeeId = null,
-        array $promotionCodes = [],
     ): array {
         if (! in_array($method, ['cod', 'gcash'], true)) {
             throw ValidationException::withMessages([
@@ -156,12 +142,9 @@ class CheckoutService
             ->with('barangay')
             ->first();
 
-        if (! $address
-            || $address->latitude === null
-            || $address->longitude === null
-            || $address->map_pin_confirmed_at === null) {
+        if (! $address) {
             throw ValidationException::withMessages([
-                'address_id' => 'A confirmed geocoded delivery address is required.',
+                'address_id' => 'A valid delivery address is required.',
             ]);
         }
 
@@ -215,20 +198,6 @@ class CheckoutService
             }
         }
 
-        $promotionItems = $cart->items->map(fn ($item): array => [
-            'product_id' => (int) $item->product_id,
-            'quantity' => (int) $item->quantity,
-            'unit_price_cents' => $this->moneyToCents((string) $item->product->base_price),
-        ])->all();
-        $promotionCalculation = $this->promotions->calculate(
-            (int) $profile->id,
-            $promotionItems,
-            $promotionCodes,
-            $deliveryFeeCents,
-        );
-        $foodSubtotalAfterDiscount = $foodSubtotalCents
-            - $promotionCalculation['product_discount_cents'];
-
         $minimumEnabled = DB::table('app_settings')
             ->where('key', 'minimum_order_enabled')
             ->value('value') === 'true';
@@ -237,9 +206,9 @@ class CheckoutService
                 ->where('key', 'minimum_order_amount')
                 ->value('value');
             $minimumCents = $this->moneyToCents((string) ($minimumValue ?? '0'));
-            if ($foodSubtotalAfterDiscount < $minimumCents) {
+            if ($foodSubtotalCents < $minimumCents) {
                 throw ValidationException::withMessages([
-                    'cart' => 'The eligible food subtotal does not meet the minimum order amount.',
+                    'cart' => 'The food subtotal does not meet the minimum order amount.',
                 ]);
             }
         }
@@ -280,54 +249,31 @@ class CheckoutService
             }
             $assignmentMethod = 'manager_override';
         } else {
-            $destinations = [];
-            foreach ($candidateRows as $candidate) {
-                $destinations[] = [
-                    'inventory_account_id' => (int) $candidate->inventory_account_id,
-                    'location_id' => (int) $candidate->location_id,
-                    'mobile_cart_id' => $candidate->mobile_cart_id === null
-                        ? null
-                        : (int) $candidate->mobile_cart_id,
-                    'longitude' => (float) $candidate->longitude,
-                    'latitude' => (float) $candidate->latitude,
-                ];
-            }
-
-            try {
-                $routingResults = $this->routing->motorcycleDistances(
-                    (float) $address->longitude,
-                    (float) $address->latitude,
-                    $destinations,
-                );
-            } catch (RuntimeException) {
-                throw ValidationException::withMessages([
-                    'location' => 'Routing is unavailable. An authorized Manager must select an eligible location or checkout will remain unavailable.',
-                ]);
-            }
-
+            $routingResults = $this->rankCandidates($address, $candidateRows);
             if ($routingResults === []) {
                 throw ValidationException::withMessages([
                     'location' => 'No valid motorcycle route is available.',
                 ]);
             }
 
-            usort(
-                $routingResults,
-                static function ($left, $right): int {
-                    $distanceComparison = $left->distanceMeters <=> $right->distanceMeters;
-                    if ($distanceComparison !== 0) {
-                        return $distanceComparison;
-                    }
+            $winner = $customerSelectedLocationId === null
+                ? $routingResults[0]
+                : collect($routingResults)->first(
+                    fn (array $option): bool => (int) $option['location_id'] === $customerSelectedLocationId
+                );
+            if (! $winner) {
+                throw ValidationException::withMessages([
+                    'location' => 'The selected fulfillment option is no longer eligible.',
+                ]);
+            }
 
-                    return $left->inventoryAccountId <=> $right->inventoryAccountId;
-                },
-            );
-
-            $winner = $routingResults[0];
-            $routingDistance = $winner->distanceMeters;
+            $routingDistance = $winner['distance_meters'];
             $selected = collect($candidateRows)->first(
-                fn (object $row): bool => (int) $row->inventory_account_id === $winner->inventoryAccountId
+                fn (object $row): bool => (int) $row->inventory_account_id === (int) $winner['inventory_account_id']
             );
+            if ($customerSelectedLocationId !== null) {
+                $assignmentMethod = 'customer_choice';
+            }
         }
 
         if (! $selected) {
@@ -344,7 +290,6 @@ class CheckoutService
             $method,
             $selected,
             $foodSubtotalCents,
-            $promotionCodes,
             $routingProvider,
             $routingProfile,
             $routingDistance,
@@ -365,14 +310,19 @@ class CheckoutService
             $lockedAddress = DB::table('customer_addresses')
                 ->where('id', $address->id)
                 ->where('customer_profile_id', $profile->id)
-                ->whereNotNull('latitude')
-                ->whereNotNull('longitude')
-                ->whereNotNull('map_pin_confirmed_at')
                 ->lockForUpdate()
                 ->first();
             if (! $lockedAddress) {
                 throw ValidationException::withMessages([
-                    'address_id' => 'The confirmed delivery address is invalid.',
+                    'address_id' => 'The delivery address is invalid.',
+                ]);
+            }
+            $addressArea = DB::table('barangays')
+                ->where('id', $lockedAddress->barangay_id)
+                ->first(['name', 'city']);
+            if (! $addressArea) {
+                throw ValidationException::withMessages([
+                    'address_id' => 'The delivery address barangay is no longer available.',
                 ]);
             }
 
@@ -455,15 +405,9 @@ class CheckoutService
 
             $recalculatedSubtotal = 0;
             $recalculatedIngredients = [];
-            $lockedPromotionItems = [];
             foreach ($lockedItems as $item) {
                 $unitPriceCents = $this->moneyToCents((string) $item->base_price);
                 $recalculatedSubtotal += $unitPriceCents * (int) $item->quantity;
-                $lockedPromotionItems[] = [
-                    'product_id' => (int) $item->product_id,
-                    'quantity' => (int) $item->quantity,
-                    'unit_price_cents' => $unitPriceCents,
-                ];
 
                 $recipeRows = DB::table('product_ingredients')
                     ->where('product_id', $item->product_id)
@@ -481,13 +425,6 @@ class CheckoutService
                 ]);
             }
 
-            $recalculatedPromotion = $this->promotions->calculate(
-                (int) $profile->id,
-                $lockedPromotionItems,
-                $promotionCodes,
-                $lockedDeliveryFeeCents,
-                lockPromotions: true,
-            );
             $minimumEnabled = DB::table('app_settings')
                 ->where('key', 'minimum_order_enabled')
                 ->lockForUpdate()
@@ -498,9 +435,9 @@ class CheckoutService
                     ->lockForUpdate()
                     ->value('value');
                 $minimumCents = $this->moneyToCents((string) ($minimumValue ?? '0'));
-                if ($recalculatedSubtotal - $recalculatedPromotion['product_discount_cents'] < $minimumCents) {
+                if ($recalculatedSubtotal < $minimumCents) {
                     throw ValidationException::withMessages([
-                        'cart' => 'The eligible food subtotal does not meet the minimum order amount.',
+                        'cart' => 'The food subtotal does not meet the minimum order amount.',
                     ]);
                 }
             }
@@ -569,12 +506,7 @@ class CheckoutService
                 ]);
             }
 
-            $productDiscountCents = $recalculatedPromotion['product_discount_cents'];
-            $freeDeliveryDiscountCents = $recalculatedPromotion['free_delivery_discount_cents'];
-            $finalTotalCents = $recalculatedSubtotal
-                - $productDiscountCents
-                + $lockedDeliveryFeeCents
-                - $freeDeliveryDiscountCents;
+            $finalTotalCents = $recalculatedSubtotal + $lockedDeliveryFeeCents;
 
             $orderNumber = 'MJ'.now()->format('YmdHis').'-'.str_pad((string) random_int(1, 999999), 6, '0', STR_PAD_LEFT);
 
@@ -588,9 +520,9 @@ class CheckoutService
                 'status' => $method === 'cod' ? 'confirmed' : 'pending_payment',
                 'payment_status' => $method === 'cod' ? 'unpaid' : 'pending_verification',
                 'subtotal_snapshot' => $this->centsToMoney($recalculatedSubtotal),
-                'product_discount_snapshot' => $this->centsToMoney($productDiscountCents),
+                'product_discount_snapshot' => '0.00',
                 'delivery_fee_snapshot' => $this->centsToMoney($lockedDeliveryFeeCents),
-                'free_delivery_discount_snapshot' => $this->centsToMoney($freeDeliveryDiscountCents),
+                'free_delivery_discount_snapshot' => '0.00',
                 'final_total_snapshot' => $this->centsToMoney($finalTotalCents),
                 'gcash_deadline_at' => $gcashDeadlineAt,
                 'submitted_at' => now(),
@@ -599,6 +531,22 @@ class CheckoutService
                 'expired_at' => null,
                 'created_at' => now(),
                 'updated_at' => now(),
+            ]);
+
+            DB::table('order_delivery_address_snapshots')->insert([
+                'order_id' => $orderId,
+                'recipient_name' => $profile->full_name,
+                'contact_number' => $lockedAddress->recipient_mobile_number,
+                'full_address' => $lockedAddress->full_address,
+                'barangay_name' => $addressArea->name,
+                'city' => $addressArea->city,
+                'province' => 'Davao del Norte',
+                'landmark' => $lockedAddress->landmark,
+                'delivery_instructions' => $lockedAddress->delivery_instructions,
+                'latitude' => $lockedAddress->latitude,
+                'longitude' => $lockedAddress->longitude,
+                'captured_at' => now(),
+                'created_at' => now(),
             ]);
 
             foreach ($lockedItems as $item) {
@@ -611,20 +559,6 @@ class CheckoutService
                     'quantity' => $item->quantity,
                     'line_total_snapshot' => $this->centsToMoney($unitPriceCents * (int) $item->quantity),
                     'created_at' => now(),
-                ]);
-            }
-
-            foreach ($recalculatedPromotion['snapshots'] as $promotionSnapshot) {
-                DB::table('order_promotions')->insert([
-                    'order_id' => $orderId,
-                    ...$promotionSnapshot,
-                    'created_at' => now(),
-                ]);
-                DB::table('promotion_usages')->insert([
-                    'promotion_id' => $promotionSnapshot['promotion_id'],
-                    'order_id' => $orderId,
-                    'customer_profile_id' => $profile->id,
-                    'used_at' => now(),
                 ]);
             }
 
@@ -652,9 +586,11 @@ class CheckoutService
                 'returned_road_distance_meters' => $routingDistance === null
                     ? null
                     : number_format($routingDistance, 3, '.', ''),
-                'reason' => $assignmentMethod === 'manager_override'
-                    ? 'Manager routing fallback override'
-                    : 'Automatic motorcycle road-distance assignment',
+                'reason' => match ($assignmentMethod) {
+                    'manager_override' => 'Manager routing fallback override',
+                    'customer_choice' => 'Customer selected an eligible fulfillment option',
+                    default => 'Automatic motorcycle road-distance assignment',
+                },
                 'occurred_at' => now(),
             ]);
 
@@ -688,6 +624,13 @@ class CheckoutService
                 ]);
             }
 
+            // The cart is the source of the order items, so consume it in the
+            // same transaction as the order. This prevents a successful order
+            // from leaving the customer's items available for a second checkout.
+            DB::table('cart_items')
+                ->where('cart_id', $cart->id)
+                ->delete();
+
             $this->notifications->notifyCustomer(
                 (int) $orderId,
                 'order_submitted',
@@ -709,9 +652,7 @@ class CheckoutService
                 'status' => $method === 'cod' ? 'confirmed' : 'pending_payment',
                 'payment_status' => $method === 'cod' ? 'unpaid' : 'pending_verification',
                 'final_total' => $this->centsToMoney($finalTotalCents),
-                'product_discount' => $this->centsToMoney($productDiscountCents),
                 'delivery_fee' => $this->centsToMoney($lockedDeliveryFeeCents),
-                'free_delivery_discount' => $this->centsToMoney($freeDeliveryDiscountCents),
                 'assignment_method' => $assignmentMethod,
             ];
         });
@@ -733,6 +674,7 @@ class CheckoutService
                 'locations.latitude as branch_latitude',
                 'locations.longitude as branch_longitude',
                 'mobile_carts.status as mobile_cart_status',
+                'mobile_carts.asset_code as mobile_cart_code',
                 'mobile_carts.latitude as cart_latitude',
                 'mobile_carts.longitude as cart_longitude',
                 'cart_deployments.location_id as deployment_location_id',
@@ -804,12 +746,91 @@ class CheckoutService
                 'inventory_account_id' => (int) $row->inventory_account_id,
                 'location_id' => $locationId,
                 'mobile_cart_id' => $mobileCartId,
+                'location_name' => $location->name,
+                'location_code' => $location->location_code,
+                'mobile_cart_code' => $row->mobile_cart_code,
                 'latitude' => (float) $latitude,
                 'longitude' => (float) $longitude,
             ];
         }
 
         return $candidates;
+    }
+
+    private function rankCandidates(CustomerAddress $address, array $candidates): array
+    {
+        if ($candidates === []) {
+            return [];
+        }
+
+        if ($address->latitude === null || $address->longitude === null) {
+            return array_map(static fn (object $candidate): array => [
+                'inventory_account_id' => (int) $candidate->inventory_account_id,
+                'location_id' => (int) $candidate->location_id,
+                'location_name' => $candidate->location_name,
+                'location_code' => $candidate->location_code,
+                'mobile_cart_id' => $candidate->mobile_cart_id,
+                'mobile_cart_code' => $candidate->mobile_cart_code,
+                'is_mobile_cart' => $candidate->mobile_cart_id !== null,
+                'distance_meters' => null,
+                'distance_label' => 'Delivery available',
+            ], $candidates);
+        }
+
+        $destinations = array_map(static fn (object $candidate): array => [
+            'inventory_account_id' => (int) $candidate->inventory_account_id,
+            'location_id' => (int) $candidate->location_id,
+            'mobile_cart_id' => $candidate->mobile_cart_id,
+            'longitude' => (float) $candidate->longitude,
+            'latitude' => (float) $candidate->latitude,
+        ], $candidates);
+
+        try {
+            $routingResults = $this->routing->motorcycleDistances(
+                (float) $address->longitude,
+                (float) $address->latitude,
+                $destinations,
+            );
+        } catch (ConnectionException|RuntimeException) {
+            throw ValidationException::withMessages([
+                'location' => 'Routing is unavailable. Please try again shortly.',
+            ]);
+        }
+
+        usort($routingResults, static function ($left, $right): int {
+            $distanceComparison = $left->distanceMeters <=> $right->distanceMeters;
+            return $distanceComparison !== 0
+                ? $distanceComparison
+                : $left->inventoryAccountId <=> $right->inventoryAccountId;
+        });
+
+        return array_values(array_map(function ($result) use ($candidates): array {
+            $candidate = collect($candidates)->first(
+                fn (object $row): bool => (int) $row->inventory_account_id === (int) $result->inventoryAccountId
+            );
+            if (! $candidate) {
+                return [];
+            }
+
+            return [
+                'inventory_account_id' => (int) $candidate->inventory_account_id,
+                'location_id' => (int) $candidate->location_id,
+                'location_name' => $candidate->location_name,
+                'location_code' => $candidate->location_code,
+                'mobile_cart_id' => $candidate->mobile_cart_id,
+                'mobile_cart_code' => $candidate->mobile_cart_code,
+                'is_mobile_cart' => $candidate->mobile_cart_id !== null,
+                'distance_meters' => (float) $result->distanceMeters,
+                'distance_label' => $this->distanceLabel((float) $result->distanceMeters),
+            ];
+        }, $routingResults));
+    }
+
+    private function distanceLabel(float $meters): string
+    {
+        return $meters >= 1000
+            ? number_format($meters / 1000, 1).' km away'
+            : number_format($meters, 0).' m away';
     }
 
     private function managerHasCrossLocationAccess(Employee $manager): bool

@@ -103,7 +103,6 @@ final class ManagerReportsTest extends TestCase
         );
 
         $this->createCompletedRefund($completedPaymentId, $completedOrderId, $managerId);
-        $this->createPromotionUsage($cancelledOrderId, $customerProfileId, $managerId);
         $this->createInventoryReceipt($locationId);
         DB::table('delivery_attempts')->insert([
             'order_id' => $completedOrderId,
@@ -127,8 +126,6 @@ final class ManagerReportsTest extends TestCase
             ->assertJsonPath('reports.sales.refunds_issued_amount_php', '20.00')
             ->assertJsonPath('reports.products.0.quantity_sold', 2)
             ->assertJsonPath('reports.products.0.gross_item_amount_php', '100.00')
-            ->assertJsonPath('reports.promotions.0.redemption_count', 1)
-            ->assertJsonPath('reports.promotions.0.cancelled_or_expired_order_count', 1)
             ->assertJsonPath('reports.inventory.0.on_hand_quantity_delta', '5.000000')
             ->assertJsonPath('reports.locations.0.completed_order_count', 1)
             ->assertJsonPath('reports.delivery.success_rate_percent', '100.00');
@@ -310,45 +307,6 @@ final class ManagerReportsTest extends TestCase
             'completion_evidence_metadata' => 'Report refund evidence description',
             'completed_by_employee_id' => $managerId,
             'updated_at' => $now,
-        ]);
-    }
-
-    private function createPromotionUsage(int $orderId, int $customerProfileId, int $managerId): void
-    {
-        $now = '2026-03-10 02:00:00+00:00';
-        $promotionId = DB::table('promotions')->insertGetId([
-            'code' => 'REPORT10',
-            'name' => 'Report promotion',
-            'type' => 'product',
-            'discount_type' => 'fixed_amount',
-            'discount_value' => '10.00',
-            'minimum_eligible_subtotal' => '0.00',
-            'customer_scope' => 'all',
-            'starts_at' => '2026-03-01 00:00:00+00:00',
-            'is_active' => true,
-            'online_only' => true,
-            'created_by_employee_id' => $managerId,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
-        DB::table('order_promotions')->insert([
-            'order_id' => $orderId,
-            'promotion_id' => $promotionId,
-            'code_snapshot' => 'REPORT10',
-            'name_snapshot' => 'Report promotion',
-            'type_snapshot' => 'product',
-            'discount_type_snapshot' => 'fixed_amount',
-            'discount_value_snapshot' => '10.00',
-            'eligible_subtotal_snapshot' => '100.00',
-            'discount_amount_snapshot' => '10.00',
-            'eligible_product_ids_snapshot' => '[]',
-            'created_at' => $now,
-        ]);
-        DB::table('promotion_usages')->insert([
-            'promotion_id' => $promotionId,
-            'order_id' => $orderId,
-            'customer_profile_id' => $customerProfileId,
-            'used_at' => $now,
         ]);
     }
 

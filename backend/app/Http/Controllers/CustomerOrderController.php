@@ -20,6 +20,7 @@ class CustomerOrderController extends Controller
                 ->where('customer_profile_id', $profile->id)
                 ->with([
                     'items',
+                    'deliveryAddressSnapshot',
                     'payment.attempts:id,payment_id,order_id,method,status,submitted_amount,gcash_reference,submitted_at,rejection_reason',
                     'statusHistory',
                 ])
@@ -36,9 +37,9 @@ class CustomerOrderController extends Controller
         return response()->json([
             'order' => $order->load([
                 'items',
+                'deliveryAddressSnapshot',
                 'payment.attempts:id,payment_id,order_id,method,status,submitted_amount,gcash_reference,submitted_at,rejection_reason',
                 'statusHistory',
-                'promotions',
                 'deliveryAttempts.contractorAssignment',
             ]),
         ]);
@@ -86,12 +87,16 @@ class CustomerOrderController extends Controller
                 }
             }
 
+            $existingItems = DB::table('cart_items')
+                ->where('cart_id', $cart->id)
+                ->whereIn('product_id', $sourceItems->pluck('product_id'))
+                ->orderBy('product_id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('product_id');
+
             foreach ($sourceItems as $item) {
-                $existing = DB::table('cart_items')
-                    ->where('cart_id', $cart->id)
-                    ->where('product_id', $item->product_id)
-                    ->lockForUpdate()
-                    ->first();
+                $existing = $existingItems->get($item->product_id);
                 $quantity = (int) $item->quantity + (int) ($existing->quantity ?? 0);
 
                 if ($existing) {
@@ -99,13 +104,21 @@ class CustomerOrderController extends Controller
                         'quantity' => $quantity,
                         'updated_at' => now(),
                     ]);
+                    $existingItems->put($item->product_id, (object) [
+                        'id' => $existing->id,
+                        'quantity' => $quantity,
+                    ]);
                 } else {
-                    DB::table('cart_items')->insert([
+                    $itemId = DB::table('cart_items')->insertGetId([
                         'cart_id' => $cart->id,
                         'product_id' => $item->product_id,
                         'quantity' => $quantity,
                         'created_at' => now(),
                         'updated_at' => now(),
+                    ]);
+                    $existingItems->put($item->product_id, (object) [
+                        'id' => $itemId,
+                        'quantity' => $quantity,
                     ]);
                 }
             }

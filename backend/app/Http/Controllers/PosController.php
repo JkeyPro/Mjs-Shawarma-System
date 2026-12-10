@@ -8,6 +8,7 @@ use App\Services\OrderLifecycleService;
 use App\Services\PosOrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class PosController extends Controller
 {
@@ -37,10 +38,26 @@ class PosController extends Controller
         ]);
     }
 
-    public function orders(Request $request): JsonResponse
+    public function dashboard(Request $request): JsonResponse
     {
         return response()->json([
-            'orders' => $this->posOrders->orders($this->employee($request)),
+            'dashboard' => $this->posOrders->dashboard($this->employee($request)),
+        ]);
+    }
+
+    public function orders(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'channel' => ['sometimes', Rule::in(['all', 'online', 'pos'])],
+            'active_only' => ['sometimes', 'boolean'],
+        ]);
+
+        return response()->json([
+            'orders' => $this->posOrders->orders(
+                $this->employee($request),
+                $validated['channel'] ?? 'pos',
+                $request->boolean('active_only'),
+            ),
         ]);
     }
 
@@ -50,6 +67,7 @@ class PosController extends Controller
             'inventory_account_id' => ['required', 'integer', 'min:1'],
             'customer_profile_id' => ['nullable', 'integer', 'exists:customer_profiles,id'],
             'payment_method' => ['required', 'in:cash,gcash'],
+            'cash_received' => ['nullable', 'numeric', 'gt:0', 'decimal:0,2'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'distinct'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:2147483647'],
@@ -64,6 +82,7 @@ class PosController extends Controller
                     : null,
                 $validated['items'],
                 $validated['payment_method'],
+                $validated['cash_received'] ?? null,
             ),
         ], 201);
     }

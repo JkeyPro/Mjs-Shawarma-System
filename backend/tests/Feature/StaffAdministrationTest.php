@@ -22,7 +22,7 @@ final class StaffAdministrationTest extends TestCase
         config(['app.key' => 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=']);
     }
 
-    public function test_manager_can_create_manager_and_kitchen_accounts_with_immutable_role_history(): void
+    public function test_manager_can_create_manager_and_cashier_accounts_with_immutable_role_history(): void
     {
         [$manager, $managerId] = $this->createEmployee('manager');
         $managerPayload = $this->staffPayload('manager');
@@ -32,13 +32,13 @@ final class StaffAdministrationTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('must_change_password', true);
 
-        $kitchenPayload = $this->staffPayload('kitchen_staff');
-        $this->postJson('/api/manager/staff', $kitchenPayload)
+        $cashierPayload = $this->staffPayload('cashier');
+        $this->postJson('/api/manager/staff', $cashierPayload)
             ->assertCreated()
             ->assertJsonPath('must_change_password', true);
 
         $created = DB::table('employees')
-            ->where('user_id', DB::table('users')->where('email', $kitchenPayload['email'])->value('id'))
+            ->where('user_id', DB::table('users')->where('email', $cashierPayload['email'])->value('id'))
             ->first();
         $this->assertNotNull($created);
         $this->assertDatabaseHas('employee_roles', [
@@ -75,7 +75,7 @@ final class StaffAdministrationTest extends TestCase
             ->assertForbidden();
 
         $this->actingAs($manager)
-            ->putJson("/api/manager/staff/{$cashierId}/role", ['role' => 'kitchen_staff'])
+            ->putJson("/api/manager/staff/{$cashierId}/role", ['role' => 'manager'])
             ->assertOk()
             ->assertJsonPath('updated', true);
         $this->assertDatabaseHas('employee_role_history', [
@@ -92,7 +92,7 @@ final class StaffAdministrationTest extends TestCase
                 'account_session_version' => 1,
                 'account_session_activity_at' => now()->timestamp,
             ])
-            ->getJson('/api/kitchen/orders')
+            ->getJson('/api/cashier/preparation-orders')
             ->assertUnauthorized();
 
         $this->actingAs($manager)
@@ -123,12 +123,12 @@ final class StaffAdministrationTest extends TestCase
 
     public function test_temporary_password_must_be_changed_before_other_protected_operations(): void
     {
-        [$employee, $employeeId] = $this->createEmployee('kitchen_staff');
+        [$employee, $employeeId] = $this->createEmployee('cashier');
         DB::table('employees')->where('id', $employeeId)->update(['must_change_password' => true]);
 
         $this->actingAs($employee)
             ->withHeader('Origin', 'http://localhost:5173')
-            ->getJson('/api/kitchen/orders')
+            ->getJson('/api/cashier/preparation-orders')
             ->assertStatus(423)
             ->assertJsonPath('code', 'password_change_required');
 
@@ -154,7 +154,7 @@ final class StaffAdministrationTest extends TestCase
     public function test_customer_and_employee_idle_timeouts_are_enforced(): void
     {
         $customer = $this->createCustomer();
-        $employee = $this->createEmployee('kitchen_staff')[0];
+        $employee = $this->createEmployee('cashier')[0];
 
         $this->actingAs($customer)
             ->withHeader('Origin', 'http://localhost:5173')
@@ -171,23 +171,23 @@ final class StaffAdministrationTest extends TestCase
                 'account_session_version' => 1,
                 'account_session_activity_at' => now()->subHours(8)->timestamp,
             ])
-            ->getJson('/api/kitchen/orders')
+            ->getJson('/api/cashier/preparation-orders')
             ->assertUnauthorized();
     }
 
-    public function test_kitchen_staff_can_only_prepare_orders_at_assigned_locations(): void
+    public function test_cashiers_can_only_prepare_orders_at_assigned_locations(): void
     {
         $manager = $this->createEmployee('manager')[0];
         $customer = $this->createCustomer();
         $assignedLocation = $this->createLocation();
         $otherLocation = $this->createLocation();
-        [$kitchenStaff, $kitchenEmployeeId] = $this->createEmployee('kitchen_staff');
-        $this->assignLocation($kitchenEmployeeId, (int) $assignedLocation, (int) $manager->employee->id);
+        [$cashier, $cashierEmployeeId] = $this->createEmployee('cashier');
+        $this->assignLocation($cashierEmployeeId, (int) $assignedLocation, (int) $manager->employee->id);
         $assignedOrderId = $this->createOrder($customer, $assignedLocation, 'confirmed');
         $otherOrderId = $this->createOrder($customer, $otherLocation, 'confirmed');
 
-        $this->actingAs($kitchenStaff)
-            ->getJson('/api/kitchen/orders')
+        $this->actingAs($cashier)
+            ->getJson('/api/cashier/preparation-orders')
             ->assertOk()
             ->assertJsonCount(1, 'orders')
             ->assertJsonPath('orders.0.id', $assignedOrderId);
@@ -195,8 +195,9 @@ final class StaffAdministrationTest extends TestCase
         $this->patchJson("/api/orders/{$assignedOrderId}/status", ['status' => 'preparing'])
             ->assertOk()
             ->assertJsonPath('order.order_status', 'preparing');
-        $this->patchJson("/api/orders/{$assignedOrderId}/status", ['status' => 'completed'])
-            ->assertForbidden();
+        $this->patchJson("/api/orders/{$assignedOrderId}/status", ['status' => 'ready'])
+            ->assertOk()
+            ->assertJsonPath('order.order_status', 'ready');
         $this->patchJson("/api/orders/{$otherOrderId}/status", ['status' => 'preparing'])
             ->assertForbidden();
         $this->assertDatabaseHas('orders', ['id' => $assignedOrderId, 'status' => 'preparing']);

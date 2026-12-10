@@ -18,25 +18,16 @@ class OrderLifecycleService
     {
         if ($employee->terminated_at !== null
             || (! $employee->hasRole('cashier')
-                && ! $employee->hasRole('manager')
-                && ! $employee->hasRole('kitchen_staff'))) {
+                && ! $employee->hasRole('manager'))) {
             abort(403, 'An active employee with preparation access is required.');
         }
-        if ($toStatus === 'completed'
-            && ! $employee->hasRole('cashier')
-            && ! $employee->hasRole('manager')) {
-            abort(403, 'Kitchen Staff cannot complete customer or POS handoffs.');
-        }
-
         return DB::transaction(function () use ($orderId, $employee, $toStatus): array {
             $order = $this->lockOrder($orderId);
             $this->authorizeLocation($employee, (int) $order->assigned_location_id);
             $allowed = ($order->status === 'confirmed' && $toStatus === 'preparing')
                 || ($order->status === 'preparing' && $toStatus === 'ready')
-                || ($order->order_channel === 'pos'
-                    && $order->status === 'ready'
-                    && $toStatus === 'completed'
-                    && $order->payment_status === 'paid');
+            || ($order->status === 'ready'
+                && $toStatus === 'completed');
             if (! $allowed) {
                 throw ValidationException::withMessages([
                     'status' => 'The requested order status transition is not permitted.',
@@ -54,6 +45,26 @@ class OrderLifecycleService
                 $this->reservations->commitOrderReservations($orderId, (int) $employee->id);
             }
 
+            if ($toStatus === 'completed') {
+                // Completing an order means the cashier has handed it over and
+                // collected/confirmed payment. Update the financial state before
+                // changing the order status so the database completion guard is
+                // satisfied for POS orders as well.
+                DB::table('payments')
+                    ->where('order_id', $orderId)
+                    ->update([
+                        'status' => 'paid',
+                        'updated_at' => now(),
+                    ]);
+                DB::table('orders')
+                    ->where('id', $orderId)
+                    ->update([
+                        'payment_status' => 'paid',
+                        'updated_at' => now(),
+                    ]);
+                $order->payment_status = 'paid';
+            }
+
             $this->changeStatus($order, $toStatus, $employee, 'Order preparation status updated');
             if ($toStatus === 'completed') {
                 DB::table('orders')
@@ -66,14 +77,18 @@ class OrderLifecycleService
                 match ($toStatus) {
                     'preparing' => 'Order is being prepared',
                     'ready' => 'Order is ready',
-                    default => 'POS order completed',
+                    default => $order->order_channel === 'online'
+                        ? 'Online order completed'
+                        : 'POS order completed',
                 },
                 match ($toStatus) {
                     'preparing' => 'The location has started preparing your order.',
                     'ready' => $order->order_channel === 'pos'
                         ? 'Your order is ready for counter pickup.'
                         : 'Your order is ready for contractor pickup.',
-                    default => 'Your POS order was handed over and completed.',
+                    default => $order->order_channel === 'online'
+                        ? 'Your online order was handed over and completed.'
+                        : 'Your POS order was handed over and completed.',
                 },
             );
             $this->notifications->notifyStaffForOrder(
@@ -525,10 +540,6 @@ class OrderLifecycleService
         if ($employee->hasRole('cashier') && $employee->isAssignedToLocation($locationId)) {
             return;
         }
-        if ($employee->hasRole('kitchen_staff') && $employee->isAssignedToLocation($locationId)) {
-            return;
-        }
-
         abort(403, 'You are not authorized for this order location.');
     }
 

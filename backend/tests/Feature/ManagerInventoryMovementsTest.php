@@ -107,6 +107,90 @@ final class ManagerInventoryMovementsTest extends TestCase
         $this->assertSame(2, DB::table('inventory_transactions')->count());
     }
 
+    public function test_cart_restock_transfers_from_a_permanent_branch_and_direct_receipts_are_rejected(): void
+    {
+        [$manager] = $this->createEmployee('manager');
+        [$branchAccountId, $ingredientId] = $this->createInventory(onHand: '12.000000', reserved: '2.000000');
+        $cartAccountId = $this->createCartAccount();
+
+        $this->actingAs($manager)
+            ->postJson('/api/manager/inventory/receipts', [
+                'inventory_account_id' => $cartAccountId,
+                'ingredient_id' => $ingredientId,
+                'quantity' => '3.000000',
+                'reason' => 'Direct cart receipt should not bypass the branch inventory',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('inventory_account_id');
+
+        $this->assertDatabaseHas('inventory_balances', [
+            'inventory_account_id' => $branchAccountId,
+            'ingredient_id' => $ingredientId,
+            'on_hand_quantity' => '12.000000',
+        ]);
+        $this->assertDatabaseMissing('inventory_balances', [
+            'inventory_account_id' => $cartAccountId,
+            'ingredient_id' => $ingredientId,
+        ]);
+        $this->assertDatabaseCount('inventory_transactions', 0);
+
+        $response = $this->postJson('/api/manager/inventory/transfers', [
+            'source_inventory_account_id' => $branchAccountId,
+            'target_inventory_account_id' => $cartAccountId,
+            'ingredient_id' => $ingredientId,
+            'quantity' => '5.000000',
+            'reason' => 'Cart replenishment',
+        ])
+            ->assertCreated()
+            ->assertJsonPath('message', 'Inventory transfer recorded.');
+
+        $this->assertDatabaseHas('inventory_balances', [
+            'inventory_account_id' => $branchAccountId,
+            'ingredient_id' => $ingredientId,
+            'on_hand_quantity' => '7.000000',
+            'reserved_quantity' => '2.000000',
+        ]);
+        $this->assertDatabaseHas('inventory_balances', [
+            'inventory_account_id' => $cartAccountId,
+            'ingredient_id' => $ingredientId,
+            'on_hand_quantity' => '5.000000',
+            'reserved_quantity' => '0.000000',
+        ]);
+
+        $entries = DB::table('inventory_transactions')
+            ->where('movement_reference', $response->json('movement_reference'))
+            ->get();
+        $this->assertCount(2, $entries);
+        $this->assertEqualsCanonicalizing(['transfer_out', 'transfer_in'], $entries->pluck('transaction_type')->all());
+    }
+
+    public function test_mobile_cart_cannot_be_restocked_from_another_cart_or_non_branch_account(): void
+    {
+        [$manager] = $this->createEmployee('manager');
+        [$branchAccountId, $ingredientId] = $this->createInventory(onHand: '8.000000');
+        $sourceCartAccountId = $this->createCartAccount();
+        $targetCartAccountId = $this->createCartAccount();
+        $this->createBalance($sourceCartAccountId, $ingredientId, '8.000000', '0.000000');
+
+        $this->actingAs($manager)
+            ->postJson('/api/manager/inventory/transfers', [
+                'source_inventory_account_id' => $sourceCartAccountId,
+                'target_inventory_account_id' => $targetCartAccountId,
+                'ingredient_id' => $ingredientId,
+                'quantity' => '1.000000',
+                'reason' => 'Cart to cart',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('source_inventory_account_id');
+
+        $this->assertDatabaseHas('inventory_balances', [
+            'inventory_account_id' => $branchAccountId,
+            'ingredient_id' => $ingredientId,
+            'on_hand_quantity' => '8.000000',
+        ]);
+        $this->assertDatabaseCount('inventory_transactions', 0);
+    }
+
     public function test_manager_count_adjustment_cannot_reduce_stock_below_reservations(): void
     {
         [$manager] = $this->createEmployee('manager');
@@ -294,6 +378,30 @@ final class ManagerInventoryMovementsTest extends TestCase
         return (int) DB::table('inventory_accounts')->insertGetId([
             'location_id' => $locationId,
             'mobile_cart_id' => null,
+            'is_active' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+    }
+
+    private function createCartAccount(): int
+    {
+        $now = now();
+        $suffix = strtoupper(bin2hex(random_bytes(5)));
+        $cartId = DB::table('mobile_carts')->insertGetId([
+            'asset_code' => 'CART-'.$suffix,
+            'status' => 'in_service',
+            'status_changed_at' => $now,
+            'retired_at' => null,
+            'created_at' => $now,
+            'updated_at' => $now,
+            'name' => 'Inventory test cart '.$suffix,
+            'details' => null,
+        ]);
+
+        return (int) DB::table('inventory_accounts')->insertGetId([
+            'location_id' => null,
+            'mobile_cart_id' => $cartId,
             'is_active' => true,
             'created_at' => $now,
             'updated_at' => $now,

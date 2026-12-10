@@ -73,12 +73,16 @@
             <tr><td>Delivery fee</td><td class="amount">PHP {{ $order->delivery_fee_snapshot }}</td></tr>
             <tr><td>Free-delivery discount</td><td class="amount">- PHP {{ $order->free_delivery_discount_snapshot }}</td></tr>
             <tr class="total"><td>Order total</td><td class="amount">PHP {{ $order->final_total_snapshot }}</td></tr>
+            @if ($payment->method === 'cash')
+                <tr><td>Cash received</td><td class="amount">PHP {{ $payment->cash_received }}</td></tr>
+                <tr><td>Change</td><td class="amount">PHP {{ $payment->change_amount }}</td></tr>
+            @endif
         </tbody>
     </table>
 
     <h2>Payment</h2>
     <p>
-        <strong>Method:</strong> {{ strtoupper($payment->method) }}<br>
+        <strong>Method:</strong> {{ $payment->method === 'cod' ? 'CASH ON DELIVERY' : ($payment->method === 'gcash' ? 'GCASH' : strtoupper((string) $payment->method)) }}<br>
         <strong>Payment status:</strong> {{ str_replace('_', ' ', ucfirst($payment->status)) }}<br>
         <strong>Original amount:</strong> PHP {{ $payment->original_amount }}
     </p>

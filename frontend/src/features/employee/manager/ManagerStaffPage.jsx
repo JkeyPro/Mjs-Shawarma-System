@@ -17,6 +17,7 @@ export default function ManagerStaffPage() {
     password_confirmation: '',
   })
   const [loading, setLoading] = useState(true)
+  const [staffLoaded, setStaffLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -24,19 +25,36 @@ export default function ManagerStaffPage() {
   const loadStaff = useCallback(async () => {
     const [staffResponse, locationsResponse] = await Promise.all([
       api.get('/manager/staff'),
-      api.get('/manager/locations'),
+      api.get('/manager/locations', {
+        params: {
+          include_mobile_carts: false,
+          include_deployments: false,
+        },
+      }),
     ])
     setEmployees(staffResponse.data.employees)
     setLocations(locationsResponse.data.locations.filter((location) => location.status === 'active'))
+    setStaffLoaded(true)
   }, [])
 
   useEffect(() => {
     let active = true
-    Promise.all([api.get('/manager/staff'), api.get('/manager/locations')])
+    const controller = new AbortController()
+    Promise.all([
+      api.get('/manager/staff', { signal: controller.signal }),
+      api.get('/manager/locations', {
+        params: {
+          include_mobile_carts: false,
+          include_deployments: false,
+        },
+        signal: controller.signal,
+      }),
+    ])
       .then(([staffResponse, locationsResponse]) => {
         if (!active) return
         setEmployees(staffResponse.data.employees)
         setLocations(locationsResponse.data.locations.filter((location) => location.status === 'active'))
+        setStaffLoaded(true)
       })
       .catch((requestError) => {
         if (active) setError(apiErrorMessage(requestError, 'Staff records could not be loaded.'))
@@ -44,7 +62,10 @@ export default function ManagerStaffPage() {
       .finally(() => {
         if (active) setLoading(false)
       })
-    return () => { active = false }
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
 
   const refresh = async () => {
@@ -135,10 +156,6 @@ export default function ManagerStaffPage() {
     }
   }
 
-  if (loading) {
-    return <section className="panel panel-pad"><p role="status">Loading staff…</p></section>
-  }
-
   return (
     <section className="panel panel-pad">
       <div className="row manager-page-head">
@@ -177,7 +194,6 @@ export default function ManagerStaffPage() {
             <select className="select" onChange={(event) => setNewStaff({ ...newStaff, role: event.target.value })} value={newStaff.role}>
               <option value="manager">Manager</option>
               <option value="cashier">Cashier</option>
-              <option value="kitchen_staff">Kitchen Staff</option>
             </select>
           </label>
           <label>
@@ -192,7 +208,8 @@ export default function ManagerStaffPage() {
         </form>
         <p className="small-text muted">Staff must replace the temporary password at first sign-in. It is never returned by the API.</p>
       </section>
-      {!employees.length && <p className="muted">No staff accounts are configured.</p>}
+      {loading && <p className="small-text muted" role="status">Loading staff…</p>}
+      {staffLoaded && !error && !employees.length && <p className="muted">No staff accounts are configured.</p>}
       <div className="manager-order-list">
         {employees.map((employee) => {
           const currentLocationIds = new Set(
@@ -226,7 +243,6 @@ export default function ManagerStaffPage() {
                     >
                       <option value="manager">Manager</option>
                       <option value="cashier">Cashier</option>
-                      <option value="kitchen_staff">Kitchen Staff</option>
                     </select>
                     <button
                       className="button ghost small"

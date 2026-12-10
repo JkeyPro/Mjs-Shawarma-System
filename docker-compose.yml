@@ -27,10 +27,12 @@ services:
     working_dir: /var/www/html
     volumes:
       - ./backend:/var/www/html
+      - backend_vendor:/var/www/html/vendor
     environment:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_URL: http://localhost:8000
+      APP_KEY: ${APP_KEY:?Configure APP_KEY in .env}
       DB_CONNECTION: pgsql
       DB_HOST: db
       DB_PORT: 5432
@@ -38,7 +40,11 @@ services:
       DB_USERNAME: shawarma_app
       DB_PASSWORD: ${SHAWARMA_APP_PASSWORD:?Configure SHAWARMA_APP_PASSWORD in .env}
       DB_URL: ""
-    command: php artisan serve --host=0.0.0.0 --port=8000
+      JUSTROUTING_API_KEY: ${JUSTROUTING_API_KEY:-}
+      JUSTROUTING_BASE_URL: ${JUSTROUTING_BASE_URL:-https://api.justrouting.tech}
+      PHP_CLI_SERVER_WORKERS: "4"
+    # Laravel requires --no-reload to enable PHP_CLI_SERVER_WORKERS.
+    command: php artisan serve --host=0.0.0.0 --port=8000 --no-reload
     ports:
       - "8000:8000"
     depends_on:
@@ -52,14 +58,17 @@ services:
     working_dir: /var/www/html
     volumes:
       - ./backend:/var/www/html
+      - backend_vendor:/var/www/html/vendor
     environment:
       APP_ENV: local
       DB_CONNECTION: pgsql
       DB_HOST: db
       DB_PORT: 5432
       DB_DATABASE: ${POSTGRES_DB:?Configure POSTGRES_DB in .env}
-      DB_USERNAME: shawarma_migrator
-      DB_PASSWORD: ${SHAWARMA_MIGRATOR_PASSWORD:?Configure SHAWARMA_MIGRATOR_PASSWORD in .env}
+      # Existing application tables are owned by the primary database role.
+      # Use that role for schema migrations so ALTER TABLE works consistently.
+      DB_USERNAME: ${POSTGRES_USER:?Configure POSTGRES_USER in .env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in .env}
       DB_URL: ""
     command: ["php", "artisan", "migrate"]
     profiles:
@@ -75,6 +84,7 @@ services:
     working_dir: /var/www/html
     volumes:
       - ./backend:/var/www/html
+      - backend_vendor:/var/www/html/vendor
     environment:
       APP_ENV: testing
       DB_CONNECTION: pgsql
@@ -105,3 +115,5 @@ services:
 volumes:
   postgres_data:
     name: mjsshawarmasystem_postgres_data
+  backend_vendor:
+    name: mjsshawarmasystem_backend_vendor

@@ -19,6 +19,26 @@ class ManagerOperationsController extends Controller
         private readonly ManagerOrderAssignmentService $orderAssignments,
     ) {}
 
+    public function overview(Request $request): JsonResponse
+    {
+        $this->manager($request);
+
+        $orderCounts = Order::query()
+            ->selectRaw("COUNT(*) FILTER (WHERE payment_status = 'pending_verification') AS pending")
+            ->selectRaw("COUNT(*) FILTER (WHERE status = 'delivery_failed') AS delivery")
+            ->selectRaw("COUNT(*) FILTER (WHERE status = 'confirmed') AS confirmed")
+            ->first();
+
+        return response()->json([
+            'counts' => [
+                'pending' => (int) $orderCounts->pending,
+                'delivery' => (int) $orderCounts->delivery,
+                'confirmed' => (int) $orderCounts->confirmed,
+                'refunds' => (int) Refund::query()->where('status', 'requested')->count(),
+            ],
+        ]);
+    }
+
     public function orders(Request $request): JsonResponse
     {
         $this->manager($request);
@@ -56,15 +76,12 @@ class ManagerOperationsController extends Controller
                 'items:id,order_id,product_name_snapshot,unit_price_snapshot,quantity,line_total_snapshot',
                 'payment:id,order_id,method,status,original_amount,remaining_refundable_amount',
                 'payment.attempts:id,payment_id,order_id,method,status,submitted_amount,gcash_reference,submitted_by_employee_id,submitted_at,reviewed_by_employee_id,reviewed_at,rejection_reason',
-                'payment.refunds.events',
                 'deliveryAttempts.contractorAssignment',
                 'deliveryVerifications.review',
                 'customerAddress:id,recipient_full_name,recipient_mobile_number,full_address,barangay_id,landmark,delivery_instructions',
                 'customerAddress.barangay:id,name',
                 'statusHistory',
                 'assignmentHistory',
-                'posCashReturns',
-                'promotions',
             ])
             ->when(
                 isset($filters['status']),

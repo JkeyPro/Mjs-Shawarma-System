@@ -53,7 +53,7 @@ This document records requirements; it does not authorize implementation.
 
 - Customers register and log in using email and password.
 - Only an active Manager may create staff accounts, including other Managers,
-  and assign the fixed system roles: Manager, Cashier, and Kitchen Staff.
+  and assign the fixed system roles: Manager and Cashier.
 - There is no public staff registration or Manager-managed custom permission
   granting. System permission bundles are fixed.
 - A Manager provides a temporary password through a secure channel. Each new
@@ -255,20 +255,19 @@ transitions. Failed-refund retry or reprocessing behavior remains unresolved.
 
 ### Staffing
 
-- Kitchen Staff is a fixed system role. Active Managers create accounts for
-  Managers, Cashiers, and Kitchen Staff; public staff registration is not
-  allowed. Managers may create other Manager accounts.
+- Cashier is the fixed operational staff role. Active Managers create accounts
+  for Managers and Cashiers; public staff registration is not allowed. Managers
+  may create other Manager accounts.
 - Managers may assign only the fixed system roles and cannot grant arbitrary
   permissions. Manager accounts retain cross-location operational access.
 - Staff employee information is stored separately from customer profiles.
 - A Manager assigns staff to active locations and may revoke those assignments.
-  Location assignments scope Cashier and Kitchen Staff order access; Managers
+  Location assignments scope Cashier order access; Managers
   retain authorized cross-location access.
-- Cashiers retain preparation and handoff responsibilities. Kitchen Staff may
-  view only the preparation queue for assigned locations and update:
+- Cashiers handle preparation and handoff responsibilities. Cashiers may view
+  only the preparation queue for assigned locations and update:
   - `confirmed` to `preparing`
   - `preparing` to `ready`
-- Kitchen Staff cannot complete customer or POS handoffs.
 - New employee passwords are temporary and must be changed at first sign-in.
 - Deactivating an employee revokes active location assignments and invalidates
   their sessions. Role changes also invalidate active sessions. Role changes
@@ -329,8 +328,9 @@ confirmation, both payment methods follow the same normal fulfillment
 progression.
 
 Cancellation, expiration, and delivery failure are separate paths. This
-sequence defines the normal successful progression only and does not approve
-actor permissions or exception transitions.
+sequence defines the normal successful progression only. Exception transitions
+and their actor permissions are defined only by the explicit rules elsewhere in
+this document; no additional transition is implied.
 
 After the contractor reports successful delivery, an authorized Cashier or
 Manager must confirm with the customer that the order was received. The order
@@ -455,7 +455,8 @@ uploads, evidence storage, or evidence-management features.
   zone, its barangay mappings, saved addresses, and existing order snapshots.
 - Customers select their barangay from a controlled system list, not unrestricted
   free text.
-- Customers must confirm the geocoded delivery map pin before saving an address.
+- Customers may save a delivery address using typed address details and a
+  controlled barangay selection; a map pin is optional.
 - A full delivery address is required.
 - A landmark is optional.
 - Delivery instructions are optional.
@@ -477,7 +478,9 @@ uploads, evidence storage, or evidence-management features.
   location.
 - The initial routing provider is Just Routing using the free plan.
 - The routing profile is motorcycle.
-- Customers must confirm the geocoded delivery map pin before saving an address.
+- When a saved address has coordinates, Laravel uses routing distance for
+  location ranking. Without a map pin, Laravel uses delivery coverage and
+  inventory eligibility instead.
 - Laravel compares valid motorcycle road distances among eligible active
   branches and mobile carts.
 - Inactive locations and mobile carts without an eligible active deployment
@@ -504,9 +507,25 @@ uploads, evidence storage, or evidence-management features.
 - Preserve original assignment, reassignment destination, Manager identity,
   server-generated timestamp, and reassignment reason in audit history.
 - Mobile carts must remain `in_service` with an eligible active deployment.
-- Just Routing free-plan provider details, official API endpoints, credentials,
-  and provider-specific error handling remain subject to official documentation
-  verification during implementation.
+- The current Just Routing REST integration uses
+  `https://api.justrouting.tech` and backend-only Bearer authentication.
+- The motorcycle distance matrix uses
+  `GET /table/v1/{profile}/{coordinates}` with longitude,latitude coordinates,
+  the customer at source index 0, and eligible locations as destinations.
+  Requests ask for `duration,distance`; assignment compares returned distances
+  in metres. A `null` distance is unreachable and excluded. Do not send
+  `fallback_speed`.
+- Optional customer geocoding uses
+  `GET /geocode/v1/search` with the `text`, `limit`, and `format=json`
+  parameters. The backend reads `results[].lon`, `results[].lat`,
+  `results[].formatted`, and `results[].place_id`; the customer must still
+  confirm the map pin before the address is saved when coordinates are used.
+- These REST request and response details were checked against the current
+  official [Distance Matrix](https://docs.justrouting.tech/api-reference/distance-matrix),
+  [Geocode](https://docs.justrouting.tech/api-reference/geocode), and
+  [Authentication](https://docs.justrouting.tech/authentication) references.
+  Keep actual API key values in backend environment secrets only. Do not infer
+  a fixed quota, caching policy, or retry behavior from this integration.
 
 ### Failed delivery
 
@@ -547,10 +566,6 @@ uploads, evidence storage, or evidence-management features.
 - Approved GCash remains `paid`.
 - Cancellation does not automatically trigger a refund.
 - Any GCash refund follows the existing Manager-approved refund workflow.
-
-This approval does not define the redelivery process or additional status
-transitions. Those details remain unresolved; the two-attempt limit is
-confirmed above.
 
 ### Architecture and technical constraints
 
@@ -641,14 +656,12 @@ them before treating them as requirements or implementing them.
 These questions are unanswered. Do not infer decisions from the recommendations
 or from existing placeholder screens.
 
-1. What is the redelivery process and are there additional status transitions?
-2. What are the remaining customer, Cashier, and Manager
-    workflows?
+1. Which additional customer, Cashier, or Manager workflows remain in scope
+   beyond the confirmed workflows recorded in this document?
 
 ## Continuation: how brainstorming proceeds
 
-1. Resume with unresolved question 1: the redelivery process and additional
-   status transitions.
+1. Resume with the remaining unresolved workflow question.
 2. Ask one question at a time. Explain the available options in simple
    language, give a professional recommendation and its reason, then wait for
    the user's answer.

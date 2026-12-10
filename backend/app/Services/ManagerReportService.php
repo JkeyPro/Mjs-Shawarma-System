@@ -46,9 +46,6 @@ class ManagerReportService
             'products' => $this->productPerformance($fromUtc, $toUtc)
                 ->limit(10)
                 ->get(),
-            'promotions' => $this->promotionPerformance($fromUtc, $toUtc)
-                ->limit(10)
-                ->get(),
             'inventory' => $this->inventoryMovements($fromUtc, $toUtc)
                 ->limit(10)
                 ->get(),
@@ -81,7 +78,6 @@ class ManagerReportService
             'sales' => $this->salesRows($fromUtc, $toUtc),
             'orders' => $this->ordersByStatus($fromUtc, $toUtc),
             'products' => $this->productPerformance($fromUtc, $toUtc),
-            'promotions' => $this->promotionPerformance($fromUtc, $toUtc),
             'inventory' => $this->inventoryMovements($fromUtc, $toUtc),
             'locations' => $this->locationPerformance($fromUtc, $toUtc),
             'payments' => $this->paymentStatusSummary($fromUtc, $toUtc),
@@ -96,7 +92,6 @@ class ManagerReportService
             'sales' => ['measure', 'date_basis', 'record_count', 'amount_php', 'definition'],
             'orders' => ['order_status', 'channel', 'order_count'],
             'products' => ['product_id', 'product_name_snapshot', 'completed_order_count', 'quantity_sold', 'gross_item_amount_php'],
-            'promotions' => ['promotion_id', 'code_snapshot', 'name_snapshot', 'type_snapshot', 'redemption_count', 'cancelled_or_expired_order_count', 'discount_amount_php'],
             'inventory' => ['inventory_account_id', 'inventory_owner', 'ingredient_id', 'ingredient_name', 'unit', 'transaction_type', 'ledger_entry_count', 'recorded_quantity_change', 'on_hand_quantity_delta'],
             'locations' => ['location_id', 'location_name', 'mobile_cart_id', 'mobile_cart_code', 'completed_order_count', 'gross_completed_sales_php'],
             'payments' => ['payment_method', 'current_payment_status', 'order_count', 'original_payment_amount_php'],
@@ -111,7 +106,6 @@ class ManagerReportService
             'sales' => 'Sales',
             'orders' => 'Orders',
             'products' => 'Product performance',
-            'promotions' => 'Promotion performance',
             'inventory' => 'Inventory movements',
             'locations' => 'Branch and mobile-cart performance',
             'payments' => 'Payment status',
@@ -202,36 +196,6 @@ class ManagerReportService
             ->groupBy('order_items.product_id', 'order_items.product_name_snapshot')
             ->orderByDesc('quantity_sold')
             ->orderBy('order_items.product_name_snapshot');
-    }
-
-    private function promotionPerformance(CarbonImmutable $fromUtc, CarbonImmutable $toUtc): Builder
-    {
-        return DB::table('promotion_usages')
-            ->join('orders', 'orders.id', '=', 'promotion_usages.order_id')
-            ->join('order_promotions', function ($join): void {
-                $join->on('order_promotions.order_id', '=', 'promotion_usages.order_id')
-                    ->on('order_promotions.promotion_id', '=', 'promotion_usages.promotion_id');
-            })
-            ->whereBetween('promotion_usages.used_at', [$fromUtc, $toUtc])
-            ->selectRaw(
-                'promotion_usages.promotion_id,
-                 order_promotions.code_snapshot,
-                 order_promotions.name_snapshot,
-                 order_promotions.type_snapshot,
-                 COUNT(*)::bigint AS redemption_count,
-                 COUNT(*) FILTER (WHERE orders.status IN (\'cancelled\', \'expired\'))::bigint
-                    AS cancelled_or_expired_order_count,
-                 COALESCE(SUM(order_promotions.discount_amount_snapshot), 0)::text
-                    AS discount_amount_php'
-            )
-            ->groupBy(
-                'promotion_usages.promotion_id',
-                'order_promotions.code_snapshot',
-                'order_promotions.name_snapshot',
-                'order_promotions.type_snapshot',
-            )
-            ->orderByDesc('redemption_count')
-            ->orderBy('order_promotions.code_snapshot');
     }
 
     private function inventoryMovements(CarbonImmutable $fromUtc, CarbonImmutable $toUtc): Builder

@@ -155,6 +155,11 @@ class AuthController extends Controller
 
     private function userPayload(User $user): array
     {
+        $user->load([
+            'customerProfile',
+            'employee.roles',
+            'employee.activeLocationAssignments',
+        ]);
         $employee = $user->employee;
 
         return [
@@ -166,10 +171,8 @@ class AuthController extends Controller
                 'id' => $employee->id,
                 'full_name' => $employee->full_name,
                 'must_change_password' => (bool) $employee->must_change_password,
-                'roles' => $employee->roles()->pluck('name'),
-                'location_ids' => $employee->locationAssignments()
-                    ->whereNull('revoked_at')
-                    ->pluck('location_id'),
+                'roles' => $employee->roles->pluck('name')->values(),
+                'location_ids' => $employee->activeLocationAssignments->pluck('location_id')->values(),
             ] : null,
         ];
     }

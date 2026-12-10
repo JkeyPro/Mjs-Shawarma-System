@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EmployeeRoleHistory extends Model
 {
+    protected $table = 'employee_role_history';
+
     public $timestamps = false;
 
     protected $fillable = [

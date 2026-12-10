@@ -6,6 +6,7 @@ use App\Models\Employee;
 use App\Services\ManagerLocationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ManagerLocationController extends Controller
@@ -17,8 +18,23 @@ class ManagerLocationController extends Controller
     public function index(Request $request): JsonResponse
     {
         $this->manager($request);
+        foreach (['include_mobile_carts', 'include_deployments', 'active_deployments_only'] as $option) {
+            $value = $request->input($option);
+            if ($value === 'true' || $value === 'false') {
+                $request->merge([$option => $value === 'true']);
+            }
+        }
+        $request->validate([
+            'include_mobile_carts' => ['sometimes', 'boolean'],
+            'include_deployments' => ['sometimes', 'boolean'],
+            'active_deployments_only' => ['sometimes', 'boolean'],
+        ]);
 
-        return response()->json($this->locations->index());
+        return response()->json($this->locations->index(
+            includeMobileCarts: $request->boolean('include_mobile_carts', true),
+            includeDeployments: $request->boolean('include_deployments', true),
+            activeDeploymentsOnly: $request->boolean('active_deployments_only'),
+        ));
     }
 
     public function storeLocation(Request $request): JsonResponse
@@ -31,11 +47,12 @@ class ManagerLocationController extends Controller
             'location_code' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/', 'unique:locations,location_code'],
             'name' => ['required', 'string', 'max:150'],
             'location_type' => ['required', 'in:permanent_branch,temporary_event'],
-            'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:latitude'],
-            'coordinates_confirmed' => ['required_with:latitude,longitude', 'accepted'],
+            'latitude' => ['required', 'numeric', 'between:-90,90'],
+            'longitude' => ['required', 'numeric', 'between:-180,180'],
+            'coordinates_confirmed' => ['required', 'accepted'],
         ]);
         $this->requireConfirmedCoordinates($data);
+        $this->requireTagumCoordinates($data);
 
         return response()->json([
             'location_id' => $this->locations->createLocation($data),
@@ -53,6 +70,7 @@ class ManagerLocationController extends Controller
             'coordinates_confirmed' => ['required_with:latitude,longitude', 'accepted'],
         ]);
         $this->requireConfirmedCoordinates($data);
+        $this->requireTagumCoordinates($data);
         $this->locations->updateLocation($location, $data);
 
         return response()->json(['updated' => true]);
@@ -66,11 +84,14 @@ class ManagerLocationController extends Controller
         }
         $data = $request->validate([
             'asset_code' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/', 'unique:mobile_carts,asset_code'],
-            'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:latitude'],
+            'name' => ['required', 'string', 'max:150'],
+            'details' => ['nullable', 'string', 'max:1000'],
+            'latitude' => ['sometimes', 'required', 'numeric', 'between:-90,90'],
+            'longitude' => ['sometimes', 'required', 'numeric', 'between:-180,180'],
             'coordinates_confirmed' => ['required_with:latitude,longitude', 'accepted'],
         ]);
         $this->requireConfirmedCoordinates($data);
+        $this->requireTagumCoordinates($data);
 
         return response()->json([
             'mobile_cart_id' => $this->locations->createMobileCart($data),
@@ -81,12 +102,15 @@ class ManagerLocationController extends Controller
     {
         $this->manager($request);
         $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:150'],
+            'details' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'status' => ['sometimes', 'required', 'in:in_service,maintenance,retired'],
             'latitude' => ['sometimes', 'required', 'numeric', 'between:-90,90', 'required_with:longitude'],
             'longitude' => ['sometimes', 'required', 'numeric', 'between:-180,180', 'required_with:latitude'],
             'coordinates_confirmed' => ['required_with:latitude,longitude', 'accepted'],
         ]);
         $this->requireConfirmedCoordinates($data);
+        $this->requireTagumCoordinates($data);
         $this->locations->updateMobileCart($mobileCart, $data);
 
         return response()->json(['updated' => true]);
@@ -155,6 +179,21 @@ class ManagerLocationController extends Controller
         if (array_key_exists('latitude', $data) && ! ($data['coordinates_confirmed'] ?? false)) {
             throw ValidationException::withMessages([
                 'coordinates_confirmed' => 'Confirm the location coordinates before saving them.',
+            ]);
+        }
+    }
+
+    private function requireTagumCoordinates(array $data): void
+    {
+        if (! array_key_exists('latitude', $data) || ! array_key_exists('longitude', $data)) {
+            return;
+        }
+
+        $latitude = (float) $data['latitude'];
+        $longitude = (float) $data['longitude'];
+        if ($latitude < 7.30 || $latitude > 7.62 || $longitude < 125.68 || $longitude > 125.98) {
+            throw ValidationException::withMessages([
+                'coordinates' => 'Locations must be inside the Tagum City map area.',
             ]);
         }
     }

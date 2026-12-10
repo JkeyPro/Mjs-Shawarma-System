@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use RuntimeException;
@@ -125,13 +126,35 @@ final class CheckoutFoundationTest extends TestCase
             'status' => 'unpaid',
             'original_amount' => '474.98',
         ]);
+        $orderId = (int) DB::table('orders')->where('customer_profile_id', $profileId)->value('id');
+        $this->assertDatabaseHas('order_delivery_address_snapshots', [
+            'order_id' => $orderId,
+            'recipient_name' => 'Checkout Customer',
+            'contact_number' => '09170000000',
+            'full_address' => '123 Checkout Street',
+            'barangay_name' => DB::table('barangays')->where('id', DB::table('customer_addresses')->where('id', $addressId)->value('barangay_id'))->value('name'),
+            'city' => 'Tagum City',
+            'province' => 'Davao del Norte',
+        ]);
+        DB::table('customer_addresses')->where('id', $addressId)->update([
+            'full_address' => 'Updated address after checkout',
+            'recipient_mobile_number' => '09999999999',
+        ]);
+        $this->assertDatabaseHas('order_delivery_address_snapshots', [
+            'order_id' => $orderId,
+            'full_address' => '123 Checkout Street',
+            'contact_number' => '09170000000',
+        ]);
+        $this->actingAs($user)
+            ->getJson('/api/orders')
+            ->assertOk()
+            ->assertJsonPath('orders.data.0.delivery_address_snapshot.full_address', '123 Checkout Street');
         $this->assertDatabaseHas('inventory_reservations', [
             'location_id' => $locationId,
             'ingredient_id' => $ingredientId,
             'status' => 'active',
         ]);
 
-        $orderId = (int) DB::table('orders')->where('customer_profile_id', $profileId)->value('id');
         $this->assertDatabaseConstraintFailure(
             fn () => DB::table('orders')->where('id', $orderId)->update([
                 'final_total_snapshot' => '0.00',
@@ -142,6 +165,47 @@ final class CheckoutFoundationTest extends TestCase
                 'product_name_snapshot' => 'Changed historical name',
             ]),
         );
+    }
+
+    public function test_saved_address_uses_customer_profile_name_and_cannot_be_changed_by_another_customer(): void
+    {
+        [$profileId, $owner] = $this->createCustomer('checkout-address-owner@example.com');
+        $existingAddressId = $this->createConfirmedAddress($profileId);
+        $existingAddress = DB::table('customer_addresses')->where('id', $existingAddressId)->first();
+
+        $response = $this->actingAs($owner)->postJson('/api/addresses', [
+            'label' => 'Work',
+            'recipient_mobile_number' => '09175551234',
+            'full_address' => 'Unit 5, Sample Road, Purok 2',
+            'barangay_id' => $existingAddress->barangay_id,
+            'landmark' => 'Near the public market',
+            'delivery_instructions' => 'Call on arrival',
+            'latitude' => '7.447000',
+            'longitude' => '125.807000',
+            'map_pin_confirmed' => true,
+            'is_default' => true,
+        ])->assertCreated();
+
+        $addressId = (int) $response->json('address.id');
+        $this->assertDatabaseHas('customer_addresses', [
+            'id' => $addressId,
+            'customer_profile_id' => $profileId,
+            'recipient_full_name' => 'Checkout Customer',
+            'full_address' => 'Unit 5, Sample Road, Purok 2',
+            'is_default' => true,
+        ]);
+
+        [, $anotherCustomer] = $this->createCustomer('checkout-address-other@example.com');
+        $this->actingAs($anotherCustomer)
+            ->putJson('/api/addresses/'.$addressId, [
+                'recipient_mobile_number' => '09170000000',
+                'full_address' => 'Unauthorized change',
+                'barangay_id' => $existingAddress->barangay_id,
+                'latitude' => '7.447000',
+                'longitude' => '125.807000',
+                'map_pin_confirmed' => true,
+            ])
+            ->assertNotFound();
     }
 
     public function test_insufficient_inventory_creates_no_order_or_reservation(): void
@@ -163,20 +227,6 @@ final class CheckoutFoundationTest extends TestCase
             'created_at' => self::TIMESTAMP,
             'updated_at' => self::TIMESTAMP,
         ]);
-        $promotionId = $this->createPromotion(
-            $this->createManager(),
-            'ROLLBACK10',
-            'product',
-            'percentage',
-            '10.00',
-            '25.00',
-            '0.00',
-        );
-        DB::table('promotion_products')->insert([
-            'promotion_id' => $promotionId,
-            'product_id' => $productId,
-        ]);
-
         $this->app->instance(RoutingProvider::class, new class implements RoutingProvider
         {
             public function geocode(string $text): ?array
@@ -204,13 +254,11 @@ final class CheckoutFoundationTest extends TestCase
         $response = $this->postJson('/api/checkout', [
             'address_id' => $addressId,
             'payment_method' => 'cod',
-            'promotion_codes' => ['rollback10'],
         ]);
 
         $response->assertUnprocessable();
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('inventory_reservations', 0);
-        $this->assertDatabaseCount('promotion_usages', 0);
     }
 
     public function test_routing_failure_prevents_checkout_without_manager_override(): void
@@ -257,6 +305,54 @@ final class CheckoutFoundationTest extends TestCase
 
         $response->assertUnprocessable();
         $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_routing_connection_timeout_prevents_checkout_without_partial_reservations(): void
+    {
+        config([
+            'justrouting.base_url' => 'https://api.justrouting.tech',
+            'justrouting.api_key' => 'test-only-key',
+        ]);
+        Http::fake([
+            'api.justrouting.tech/table/*' => Http::failedConnection(
+                'cURL error 28: Operation timed out after 10000 milliseconds'
+            ),
+        ]);
+
+        [$profileId, $user] = $this->createCustomer('checkout-routing-timeout@example.com');
+        $locationId = $this->createLocation('CHECKOUT-BRANCH-TIMEOUT', 121.000000, 14.000000);
+        $accountId = $this->createBranchInventoryAccount($locationId);
+        $ingredientId = $this->createIngredient('ROUTE-TIMEOUT-RICE');
+        $productId = $this->createProduct('ROUTE-TIMEOUT-SHAW', '100.00');
+        $this->createRecipe($productId, $ingredientId, '10.000000');
+        $this->createBalance($accountId, $ingredientId, '50.000000', '0.000000');
+
+        $addressId = $this->createConfirmedAddress($profileId);
+        $cartId = $this->createCart($profileId);
+        DB::table('cart_items')->insert([
+            'cart_id' => $cartId,
+            'product_id' => $productId,
+            'quantity' => 1,
+            'created_at' => self::TIMESTAMP,
+            'updated_at' => self::TIMESTAMP,
+        ]);
+
+        $response = $this->actingAs($user)->postJson('/api/checkout', [
+            'address_id' => $addressId,
+            'payment_method' => 'cod',
+        ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('location');
+        Http::assertSent(fn ($request): bool => str_contains($request->url(), '/table/v1/motorcycle/'));
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('inventory_reservations', 0);
+        $this->assertDatabaseCount('inventory_transactions', 0);
+        $this->assertDatabaseHas('inventory_balances', [
+            'inventory_account_id' => $accountId,
+            'ingredient_id' => $ingredientId,
+            'reserved_quantity' => '0.000000',
+        ]);
     }
 
     public function test_gcash_checkout_initializes_pending_payment_without_approval(): void
@@ -339,13 +435,13 @@ final class CheckoutFoundationTest extends TestCase
         $this->assertNotNull(DB::table('orders')->where('customer_profile_id', $profileId)->value('gcash_deadline_at'));
     }
 
-    public function test_checkout_applies_product_and_free_delivery_promotions_with_server_calculated_snapshots(): void
+    public function test_checkout_uses_full_food_subtotal_and_delivery_fee_without_discounts(): void
     {
-        [$profileId, $user] = $this->createCustomer('checkout-promotions@example.com');
-        $locationId = $this->createLocation('CHECKOUT-PROMO-001', 121.000000, 14.000000);
+        [$profileId, $user] = $this->createCustomer('checkout-standard-price@example.com');
+        $locationId = $this->createLocation('CHECKOUT-STANDARD-001', 121.000000, 14.000000);
         $accountId = $this->createBranchInventoryAccount($locationId);
-        $ingredientId = $this->createIngredient('PROMO-RICE');
-        $productId = $this->createProduct('PROMO-SHAW', '199.99');
+        $ingredientId = $this->createIngredient('STANDARD-RICE');
+        $productId = $this->createProduct('STANDARD-SHAW', '199.99');
         $this->createRecipe($productId, $ingredientId, '10.000000');
         $this->createBalance($accountId, $ingredientId, '100.000000', '0.000000');
         $addressId = $this->createConfirmedAddress($profileId);
@@ -357,30 +453,6 @@ final class CheckoutFoundationTest extends TestCase
             'created_at' => self::TIMESTAMP,
             'updated_at' => self::TIMESTAMP,
         ]);
-
-        $managerId = $this->createManager();
-        $productPromotionId = $this->createPromotion(
-            $managerId,
-            'TENPERCENT',
-            'product',
-            'percentage',
-            '10.00',
-            '30.00',
-            '0.00',
-        );
-        DB::table('promotion_products')->insert([
-            'promotion_id' => $productPromotionId,
-            'product_id' => $productId,
-        ]);
-        $this->createPromotion(
-            $managerId,
-            'FREESHIP',
-            'free_delivery',
-            'free_delivery',
-            '0.00',
-            null,
-            '0.00',
-        );
 
         $this->app->instance(RoutingProvider::class, new class implements RoutingProvider
         {
@@ -409,25 +481,20 @@ final class CheckoutFoundationTest extends TestCase
         $response = $this->postJson('/api/checkout', [
             'address_id' => $addressId,
             'payment_method' => 'cod',
-            'promotion_codes' => [' tenpercent ', 'fReEsHiP'],
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('order.product_discount', '30.00')
             ->assertJsonPath('order.delivery_fee', '75.00')
-            ->assertJsonPath('order.free_delivery_discount', '75.00')
-            ->assertJsonPath('order.final_total', '369.98');
+            ->assertJsonPath('order.final_total', '474.98');
         $orderId = (int) $response->json('order.order_id');
         $this->assertDatabaseHas('orders', [
             'id' => $orderId,
             'subtotal_snapshot' => '399.98',
-            'product_discount_snapshot' => '30.00',
+            'product_discount_snapshot' => '0.00',
             'delivery_fee_snapshot' => '75.00',
-            'free_delivery_discount_snapshot' => '75.00',
-            'final_total_snapshot' => '369.98',
+            'free_delivery_discount_snapshot' => '0.00',
+            'final_total_snapshot' => '474.98',
         ]);
-        $this->assertDatabaseCount('order_promotions', 2);
-        $this->assertDatabaseCount('promotion_usages', 2);
     }
 
     public function test_customer_cancellation_preserves_attempt_and_releases_gcash_reservation(): void
@@ -815,36 +882,6 @@ final class CheckoutFoundationTest extends TestCase
         ]);
 
         return $managerId;
-    }
-
-    private function createPromotion(
-        int $managerId,
-        string $code,
-        string $type,
-        string $discountType,
-        string $discountValue,
-        ?string $maximumDiscount,
-        string $minimumSubtotal,
-    ): int {
-        return (int) DB::table('promotions')->insertGetId([
-            'code' => mb_strtoupper($code),
-            'name' => $code,
-            'type' => $type,
-            'discount_type' => $discountType,
-            'discount_value' => $discountValue,
-            'maximum_discount' => $maximumDiscount,
-            'minimum_eligible_subtotal' => $minimumSubtotal,
-            'total_usage_limit' => null,
-            'per_customer_usage_limit' => null,
-            'customer_scope' => 'all',
-            'starts_at' => '2026-11-29 00:00:00+00:00',
-            'ends_at' => '2026-12-01 00:00:00+00:00',
-            'is_active' => true,
-            'online_only' => true,
-            'created_by_employee_id' => $managerId,
-            'created_at' => self::TIMESTAMP,
-            'updated_at' => self::TIMESTAMP,
-        ]);
     }
 
     private function createLocation(string $code, float $lng, float $lat): int

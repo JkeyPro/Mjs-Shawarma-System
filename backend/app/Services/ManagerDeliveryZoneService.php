@@ -87,6 +87,7 @@ class ManagerDeliveryZoneService
                     'code' => isset($data['code']) && trim($data['code']) !== ''
                         ? trim($data['code'])
                         : null,
+                    'city' => 'Tagum City',
                     'is_active' => $data['is_active'],
                     'updated_at' => now(),
                 ];

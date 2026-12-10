@@ -8,7 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-class KitchenController extends Controller
+class CashierPreparationController extends Controller
 {
     public function orders(Request $request): JsonResponse
     {
@@ -16,14 +16,15 @@ class KitchenController extends Controller
         abort_unless(
             $employee !== null
                 && $employee->terminated_at === null
-                && $employee->hasRole('kitchen_staff'),
+                && ($employee->hasRole('cashier') || $employee->hasRole('manager')),
             403,
-            'An active Kitchen Staff account is required.',
+            'An active Cashier or Manager account is required.',
         );
 
-        $locationIds = $employee->activeLocationAssignments()
-            ->orderBy('location_id')
-            ->pluck('location_id');
+        $locationIds = $employee->hasRole('manager')
+            ? DB::table('locations')->where('status', 'active')->pluck('id')
+            : $employee->activeLocationAssignments()->orderBy('location_id')->pluck('location_id');
+
         if ($locationIds->isEmpty()) {
             return response()->json(['orders' => []]);
         }
@@ -50,11 +51,7 @@ class KitchenController extends Controller
             ->whereIn('order_id', $orders->pluck('id'))
             ->orderBy('order_id')
             ->orderBy('id')
-            ->get([
-                'order_id',
-                'quantity',
-                'product_name_snapshot',
-            ])
+            ->get(['order_id', 'quantity', 'product_name_snapshot'])
             ->groupBy('order_id');
 
         return response()->json([
@@ -69,8 +66,7 @@ class KitchenController extends Controller
                     ->map(fn ($item): array => [
                         'quantity' => (int) $item->quantity,
                         'product_name' => $item->product_name_snapshot,
-                    ])
-                    ->values(),
+                    ])->values(),
             ])->values(),
         ]);
     }

@@ -66,6 +66,11 @@ class Order extends Model
         return $this->belongsTo(CustomerAddress::class);
     }
 
+    public function deliveryAddressSnapshot(): HasOne
+    {
+        return $this->hasOne(OrderDeliveryAddressSnapshot::class);
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);

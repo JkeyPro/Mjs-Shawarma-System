@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../../api/client.js'
 import { apiErrorMessage, localDateTime } from '../pos/posHelpers.js'
+import TagumMapPicker from './TagumMapPicker.jsx'
 
 const blankLocation = {
   id: null,
@@ -12,16 +13,16 @@ const blankLocation = {
   longitude: '',
   coordinates_confirmed: false,
 }
-
 const blankCart = {
   id: null,
   asset_code: '',
+  name: '',
+  details: '',
   status: 'in_service',
   latitude: '',
   longitude: '',
   coordinates_confirmed: false,
 }
-
 export default function ManagerLocationsPage() {
   const [records, setRecords] = useState({ locations: [], mobile_carts: [], deployments: [] })
   const [locationForm, setLocationForm] = useState(blankLocation)
@@ -30,15 +31,24 @@ export default function ManagerLocationsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [locationSearch, setLocationSearch] = useState('')
+  const [locationResults, setLocationResults] = useState([])
+  const [searchingLocation, setSearchingLocation] = useState(false)
 
   const loadRecords = useCallback(async () => {
-    const { data } = await api.get('/manager/locations')
+    const { data } = await api.get('/manager/locations', {
+      params: { include_deployments: false },
+    })
     setRecords(data)
   }, [])
 
   useEffect(() => {
     let active = true
-    api.get('/manager/locations')
+    const controller = new AbortController()
+    api.get('/manager/locations', {
+      params: { include_deployments: false },
+      signal: controller.signal,
+    })
       .then(({ data }) => {
         if (active) setRecords(data)
       })
@@ -48,7 +58,10 @@ export default function ManagerLocationsPage() {
       .finally(() => {
         if (active) setLoading(false)
       })
-    return () => { active = false }
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
 
   const run = async (request, message) => {
@@ -70,23 +83,21 @@ export default function ManagerLocationsPage() {
     const payload = {
       name: locationForm.name,
       status: locationForm.status,
-    }
-    if (locationForm.latitude !== '' || locationForm.longitude !== '') {
-      payload.latitude = locationForm.latitude
-      payload.longitude = locationForm.longitude
-      payload.coordinates_confirmed = locationForm.coordinates_confirmed
+      latitude: locationForm.latitude,
+      longitude: locationForm.longitude,
+      coordinates_confirmed: locationForm.coordinates_confirmed ? '1' : '0',
     }
     return payload
   }
 
   const saveLocation = (event) => {
     event.preventDefault()
-    if ((locationForm.latitude === '') !== (locationForm.longitude === '')) {
-      setError('Enter both coordinates or leave both blank.')
+    if (locationForm.latitude === '' || locationForm.longitude === '') {
+      setError('Click the Tagum City map to pin this location.')
       return
     }
-    if ((locationForm.latitude !== '' || locationForm.longitude !== '') && !locationForm.coordinates_confirmed) {
-      setError('Confirm that the coordinates identify this location.')
+    if (!locationForm.coordinates_confirmed) {
+      setError('Confirm the selected Tagum City map pin.')
       return
     }
     const payload = locationPayload()
@@ -106,21 +117,36 @@ export default function ManagerLocationsPage() {
     ).then(() => setLocationForm(blankLocation))
   }
 
+  const searchLocation = async () => {
+    if (!locationSearch.trim()) return
+    setSearchingLocation(true)
+    setError('')
+    try {
+      const { data } = await api.post('/addresses/geocode', { text: `${locationSearch.trim()}, Tagum City` })
+      setLocationResults(data.results ?? [])
+      if (!data.results?.length) setError('No matching Tagum City location was found.')
+    } catch (requestError) {
+      setError(apiErrorMessage(requestError, 'The location could not be found.'))
+    } finally {
+      setSearchingLocation(false)
+    }
+  }
+
   const saveCart = (event) => {
     event.preventDefault()
-    if ((cartForm.latitude === '') !== (cartForm.longitude === '')) {
-      setError('Enter both coordinates or leave both blank.')
+    if (cartForm.id && (cartForm.latitude === '' || cartForm.longitude === '')) {
+      setError('Assign a Tagum City map pin before saving this cart location.')
       return
     }
-    if ((cartForm.latitude !== '' || cartForm.longitude !== '') && !cartForm.coordinates_confirmed) {
-      setError('Confirm that the coordinates identify this mobile cart.')
+    if (cartForm.id && !cartForm.coordinates_confirmed) {
+      setError('Confirm the selected Tagum City map pin for this mobile cart.')
       return
     }
-    const payload = { status: cartForm.status }
+    const payload = { name: cartForm.name, details: cartForm.details, status: cartForm.status }
     if (cartForm.latitude !== '' || cartForm.longitude !== '') {
       payload.latitude = cartForm.latitude
       payload.longitude = cartForm.longitude
-      payload.coordinates_confirmed = cartForm.coordinates_confirmed
+      payload.coordinates_confirmed = cartForm.coordinates_confirmed ? '1' : '0'
     }
     if (cartForm.id) {
       return run(
@@ -128,26 +154,23 @@ export default function ManagerLocationsPage() {
         'Mobile cart updated.',
       ).then(() => setCartForm(blankCart))
     }
-    const newCartPayload = { asset_code: cartForm.asset_code }
+    const newCartPayload = { asset_code: cartForm.asset_code, name: cartForm.name, details: cartForm.details }
     if (cartForm.latitude !== '' || cartForm.longitude !== '') {
       newCartPayload.latitude = cartForm.latitude
       newCartPayload.longitude = cartForm.longitude
-      newCartPayload.coordinates_confirmed = cartForm.coordinates_confirmed
+      newCartPayload.coordinates_confirmed = cartForm.coordinates_confirmed ? '1' : '0'
     }
     return run(
       () => api.post('/manager/mobile-carts', newCartPayload),
-      'Mobile cart created with its inventory account.',
+      'Cart created. Next, assign its deployment location below.',
     ).then(() => setCartForm(blankCart))
-  }
-
-  if (loading) {
-    return <section className="panel panel-pad"><p role="status">Loading locations…</p></section>
   }
 
   return (
     <div className="manager-forms">
       {error && <p className="form-error" role="alert">{error}</p>}
       {success && <p className="form-success" role="status">{success}</p>}
+      {loading && <p className="small-text muted" role="status">Loading locations…</p>}
       <section className="panel panel-pad">
         <h2>Branches and event locations</h2>
         <p className="small-text muted">A new location receives one inventory account. Closing a location is permanent.</p>
@@ -235,19 +258,39 @@ export default function ManagerLocationsPage() {
                 </select>
               </label>
             )}
-            <label>
-              Latitude
-              <input className="input" max="90" min="-90" onChange={(event) => setLocationForm((current) => ({ ...current, latitude: event.target.value }))} step="any" type="number" value={locationForm.latitude} />
-            </label>
-            <label>
-              Longitude
-              <input className="input" max="180" min="-180" onChange={(event) => setLocationForm((current) => ({ ...current, longitude: event.target.value }))} step="any" type="number" value={locationForm.longitude} />
-            </label>
           </div>
-          {(locationForm.latitude !== '' || locationForm.longitude !== '') && (
+          <div className="location-search-row">
+            <input className="input" onChange={(event) => setLocationSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); searchLocation() } }} placeholder="Search a Tagum City address" value={locationSearch} />
+            <button className="button ghost" disabled={searchingLocation} onClick={searchLocation} type="button">{searchingLocation ? 'Searching…' : 'Find address'}</button>
+          </div>
+          {!!locationResults.length && (
+            <div className="geocode-results" role="listbox" aria-label="Tagum City location suggestions">
+              {locationResults.map((result, index) => (
+                <button className="geocode-result" key={`${result.place_id ?? 'location'}-${index}`} onClick={() => {
+                  setLocationForm((current) => ({ ...current, latitude: String(result.lat), longitude: String(result.lon), coordinates_confirmed: false }))
+                  setLocationResults([])
+                  setLocationSearch(result.formatted ?? locationSearch)
+                }} type="button">
+                  {result.formatted || `${result.lat}, ${result.lon}`}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="small-text muted">Search an address or click inside Tagum City to place the location pin. You can adjust the pin before saving.</p>
+          <TagumMapPicker
+            latitude={locationForm.latitude}
+            longitude={locationForm.longitude}
+            onPin={({ lat, lon }) => setLocationForm((current) => ({
+              ...current,
+              latitude: String(lat),
+              longitude: String(lon),
+              coordinates_confirmed: false,
+            }))}
+          />
+          {locationForm.latitude !== '' && locationForm.longitude !== '' && (
             <label className="address-choice">
               <input checked={locationForm.coordinates_confirmed} onChange={(event) => setLocationForm((current) => ({ ...current, coordinates_confirmed: event.target.checked }))} type="checkbox" />
-              <span>I confirm these coordinates identify the delivery location.</span>
+              <span>I confirm this pin identifies the Tagum City delivery location.</span>
             </label>
           )}
           <div className="manager-action-buttons">
@@ -259,13 +302,13 @@ export default function ManagerLocationsPage() {
 
       <section className="panel panel-pad">
         <h2>Mobile carts</h2>
-        <p className="small-text muted">Status changes and deployment eligibility are enforced by PostgreSQL.</p>
+        <p className="small-text muted">Step 1: create the cart by name. Step 2: assign its Tagum City location using the map.</p>
         <div className="manager-order-list">
           {records.mobile_carts.map((cart) => (
             <article className="manager-order-card" key={cart.id}>
               <div className="manager-order-card-head">
                 <div>
-                  <strong>{cart.asset_code}</strong>
+                  <strong>{cart.name ?? cart.asset_code}</strong>
                   <p className="small-text muted">
                     Inventory account {cart.inventory_account_id ?? 'missing'} · status changed {localDateTime(cart.status_changed_at)}
                   </p>
@@ -278,12 +321,15 @@ export default function ManagerLocationsPage() {
                   ? ` · confirmed ${localDateTime(cart.routing_coordinates_confirmed_at)}`
                   : ' · not eligible for automatic routing'}
               </p>
+              {cart.details && <p className="small-text">{cart.details}</p>}
               <div className="manager-order-actions">
                 <button
                   className="button ghost small"
                   onClick={() => setCartForm({
                     ...blankCart,
                     id: cart.id,
+                    name: cart.name ?? cart.asset_code,
+                    details: cart.details ?? '',
                     status: cart.status,
                     latitude: cart.latitude ?? '',
                     longitude: cart.longitude ?? '',
@@ -291,7 +337,7 @@ export default function ManagerLocationsPage() {
                   })}
                   type="button"
                 >
-                  Edit cart
+                  {cart.latitude && cart.longitude ? 'Edit cart' : 'Assign location'}
                 </button>
                 {cart.status !== 'retired' && (
                   <>
@@ -342,7 +388,8 @@ export default function ManagerLocationsPage() {
       </section>
 
       <section className="panel panel-pad">
-        <h2>{cartForm.id ? `Edit mobile cart ${records.mobile_carts.find((cart) => cart.id === cartForm.id)?.asset_code ?? ''}` : 'Add mobile cart'}</h2>
+        <h2>{cartForm.id ? `Step 2 · Assign location to ${records.mobile_carts.find((cart) => cart.id === cartForm.id)?.name ?? 'mobile cart'}` : 'Step 1 · Create a mobile cart'}</h2>
+        <p className="small-text muted">{cartForm.id ? 'Search an address or click the map to pin the cart, then confirm the location.' : 'Enter the cart name and details first. After saving, use Assign location on the cart card.'}</p>
         <form className="manager-form" onSubmit={saveCart}>
           <div className="manager-form-grid">
             {!cartForm.id && (
@@ -362,20 +409,50 @@ export default function ManagerLocationsPage() {
               </label>
             )}
             <label>
-              Latitude
-              <input className="input" max="90" min="-90" onChange={(event) => setCartForm((current) => ({ ...current, latitude: event.target.value }))} step="any" type="number" value={cartForm.latitude} />
+              Cart name
+              <input className="input" maxLength={150} onChange={(event) => setCartForm((current) => ({ ...current, name: event.target.value }))} required value={cartForm.name} />
             </label>
             <label>
-              Longitude
-              <input className="input" max="180" min="-180" onChange={(event) => setCartForm((current) => ({ ...current, longitude: event.target.value }))} step="any" type="number" value={cartForm.longitude} />
+              Details
+              <textarea className="input" maxLength={1000} onChange={(event) => setCartForm((current) => ({ ...current, details: event.target.value }))} placeholder="Vehicle, crew, or operating notes" rows="2" value={cartForm.details} />
             </label>
           </div>
-          {(cartForm.latitude !== '' || cartForm.longitude !== '') && (
+          <p className="small-text muted">Pin the cart’s current operating position inside Tagum City. This position is used for nearest-cart recommendations.</p>
+          {cartForm.id && <>
+          <div className="location-search-row">
+            <input className="input" onChange={(event) => setLocationSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); searchLocation() } }} placeholder="Search a Tagum City address" value={locationSearch} />
+            <button className="button ghost" disabled={searchingLocation} onClick={searchLocation} type="button">{searchingLocation ? 'Searching…' : 'Find address'}</button>
+          </div>
+          {!!locationResults.length && (
+            <div className="geocode-results" role="listbox" aria-label="Tagum City cart location suggestions">
+              {locationResults.map((result, index) => (
+                <button className="geocode-result" key={`${result.place_id ?? 'cart-location'}-${index}`} onClick={() => {
+                  setCartForm((current) => ({ ...current, latitude: String(result.lat), longitude: String(result.lon), coordinates_confirmed: false }))
+                  setLocationResults([])
+                  setLocationSearch(result.formatted ?? locationSearch)
+                }} type="button">
+                  {result.formatted || `${result.lat}, ${result.lon}`}
+                </button>
+              ))}
+            </div>
+          )}
+          <TagumMapPicker
+            latitude={cartForm.latitude}
+            longitude={cartForm.longitude}
+            onPin={({ lat, lon }) => setCartForm((current) => ({
+              ...current,
+              latitude: String(lat),
+              longitude: String(lon),
+              coordinates_confirmed: false,
+            }))}
+          />
+          {cartForm.latitude !== '' && cartForm.longitude !== '' && (
             <label className="address-choice">
               <input checked={cartForm.coordinates_confirmed} onChange={(event) => setCartForm((current) => ({ ...current, coordinates_confirmed: event.target.checked }))} type="checkbox" />
-              <span>I confirm these coordinates identify the mobile cart.</span>
+              <span>I confirm this pin identifies the mobile cart.</span>
             </label>
           )}
+          </>}
           <div className="manager-action-buttons">
             <button className="button" disabled={busy} type="submit">{busy ? 'Saving…' : cartForm.id ? 'Save mobile cart' : 'Create mobile cart'}</button>
             {cartForm.id && <button className="button ghost" onClick={() => setCartForm(blankCart)} type="button">Cancel edit</button>}

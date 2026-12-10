@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Employee;
 use App\Models\Order;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -136,12 +137,64 @@ class PosOrderService
             ]);
     }
 
+    public function dashboard(Employee $employee): array
+    {
+        $this->assertPosEmployee($employee);
+        $locationIds = $employee->hasRole('manager')
+            ? null
+            : $employee->activeLocationAssignments()->pluck('location_id');
+        $today = Carbon::now('Asia/Manila')->startOfDay();
+        $from = $today->copy()->subDays(6);
+
+        $orders = Order::query()
+            ->where('submitted_at', '>=', $from->copy()->setTimezone('UTC'))
+            ->when($locationIds !== null, fn ($query) => $query
+                ->whereIn('assigned_location_id', $locationIds)
+                ->whereHas('statusHistory', fn ($history) => $history
+                    ->where('actor_employee_id', $employee->id)
+                    ->where('reason', 'POS order submitted')))
+            ->get(['status', 'submitted_at']);
+
+        $days = collect(range(0, 6))->mapWithKeys(function (int $offset) use ($from): array {
+            $date = $from->copy()->addDays($offset)->toDateString();
+
+            return [$date => [
+                'date' => $date,
+                'label' => $from->copy()->addDays($offset)->format('M j'),
+                'total' => 0,
+                'completed' => 0,
+            ]];
+        });
+
+        foreach ($orders as $order) {
+            $date = Carbon::parse($order->submitted_at)->setTimezone('Asia/Manila')->toDateString();
+            if (! $days->has($date)) {
+                continue;
+            }
+
+            $day = $days->get($date);
+            $day['total']++;
+            if ($order->status === 'completed') {
+                $day['completed']++;
+            }
+            $days->put($date, $day);
+        }
+
+        return [
+            'total_orders' => $orders->count(),
+            'completed_orders' => $orders->where('status', 'completed')->count(),
+            'active_orders' => $orders->whereNotIn('status', ['completed', 'cancelled', 'expired'])->count(),
+            'series' => $days->values()->all(),
+        ];
+    }
+
     public function create(
         Employee $employee,
         int $inventoryAccountId,
         ?int $customerProfileId,
         array $requestedItems,
         string $paymentMethod,
+        ?string $cashReceived = null,
     ): array {
         $this->assertPosEmployee($employee);
         if (! in_array($paymentMethod, ['cash', 'gcash'], true)) {
@@ -177,6 +230,7 @@ class PosOrderService
             $customerProfileId,
             $quantities,
             $paymentMethod,
+            $cashReceived,
         ): array {
             $this->lockLocationContext($candidate);
 
@@ -274,6 +328,15 @@ class PosOrderService
                     'unit_price_cents' => $unitPriceCents,
                     'line_total_cents' => $lineTotalCents,
                 ];
+            }
+
+            $cashReceivedCents = $paymentMethod === 'cash'
+                ? $this->moneyToCents((string) ($cashReceived ?? $this->centsToMoney($subtotalCents)))
+                : null;
+            if ($cashReceivedCents !== null && $cashReceivedCents < $subtotalCents) {
+                throw ValidationException::withMessages([
+                    'cash_received' => 'Cash received must be at least the order total.',
+                ]);
             }
 
             $gcashDeadlineAt = null;
@@ -389,6 +452,10 @@ class PosOrderService
                 'method' => $paymentMethod,
                 'status' => $paymentStatus,
                 'original_amount' => $this->centsToMoney($subtotalCents),
+                'cash_received' => $cashReceivedCents === null ? null : $this->centsToMoney($cashReceivedCents),
+                'change_amount' => $cashReceivedCents === null
+                    ? null
+                    : $this->centsToMoney($cashReceivedCents - $subtotalCents),
                 'remaining_refundable_amount' => $paymentMethod === 'cash'
                     ? $this->centsToMoney($subtotalCents)
                     : '0.00',
@@ -484,11 +551,13 @@ class PosOrderService
         });
     }
 
-    public function orders(Employee $employee): LengthAwarePaginator
+    public function orders(Employee $employee, string $channel = 'pos', bool $activeOnly = false): LengthAwarePaginator
     {
         $this->assertPosEmployee($employee);
         $query = Order::query()
-            ->where('order_channel', 'pos')
+            ->whereNotIn('status', ['cancelled', 'expired'])
+            ->when($activeOnly, fn ($query) => $query->where('status', '<>', 'completed'))
+            ->when($channel !== 'all', fn ($query) => $query->where('order_channel', $channel))
             ->with([
                 'items',
                 'payment.attempts:id,payment_id,order_id,method,status,submitted_amount,gcash_reference,submitted_at,submitted_by_employee_id,reviewed_by_employee_id,reviewed_at,rejection_reason',
@@ -496,6 +565,7 @@ class PosOrderService
                 'statusHistory',
                 'assignedLocation:id,name,location_code',
                 'assignedMobileCart:id,asset_code',
+                'customerAddress.barangay:id,name',
                 'posCashReturns:id,order_id,payment_id,amount,reason,returned_by_employee_id,returned_at',
                 'posCashReturns.returnedBy:id,full_name',
             ])

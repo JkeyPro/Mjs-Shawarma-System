@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { History, MapPin, Search, UserRound } from 'lucide-react'
 import { api } from '../../../api/client.js'
 import { useAuth } from '../../../auth/useAuth.js'
 
@@ -22,6 +23,8 @@ export default function AccountPage({ onNavigate }) {
   const [profile, setProfile] = useState(null)
   const [addresses, setAddresses] = useState([])
   const [orders, setOrders] = useState([])
+  const [orderPage, setOrderPage] = useState(1)
+  const [orderPagination, setOrderPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [barangays, setBarangays] = useState([])
   const [form, setForm] = useState(emptyAddress)
   const [editingAddressId, setEditingAddressId] = useState(null)
@@ -37,22 +40,36 @@ export default function AccountPage({ onNavigate }) {
     const [profileResponse, addressResponse, orderResponse] = await Promise.all([
       api.get('/account/profile'),
       api.get('/addresses'),
-      api.get('/orders'),
+      api.get('/orders', { params: { page: orderPage } }),
     ])
     setProfile(profileResponse.data.profile)
     setAddresses(addressResponse.data.addresses)
     setOrders(orderResponse.data.orders.data)
-  }, [])
+    setOrderPagination({
+      current_page: orderResponse.data.orders.current_page,
+      last_page: orderResponse.data.orders.last_page,
+      total: orderResponse.data.orders.total,
+    })
+  }, [orderPage])
 
   useEffect(() => {
     if (!user?.customer_profile) return
     let active = true
-    Promise.all([api.get('/account/profile'), api.get('/addresses'), api.get('/orders')])
+    Promise.all([
+      api.get('/account/profile'),
+      api.get('/addresses'),
+      api.get('/orders', { params: { page: orderPage } }),
+    ])
       .then(([profileResponse, addressResponse, orderResponse]) => {
         if (!active) return
         setProfile(profileResponse.data.profile)
         setAddresses(addressResponse.data.addresses)
         setOrders(orderResponse.data.orders.data)
+        setOrderPagination({
+          current_page: orderResponse.data.orders.current_page,
+          last_page: orderResponse.data.orders.last_page,
+          total: orderResponse.data.orders.total,
+        })
       })
       .catch((requestError) => {
         if (active) setError(requestError.response?.data?.message ?? 'Your account information could not be loaded.')
@@ -61,7 +78,7 @@ export default function AccountPage({ onNavigate }) {
       .then(({ data }) => { if (active) setBarangays(data.barangays) })
       .catch((requestError) => { if (active) setError(requestError.response?.data?.message ?? 'Delivery areas could not be loaded.') })
     return () => { active = false }
-  }, [user])
+  }, [user, orderPage])
 
   const saveProfile = async (event) => {
     event.preventDefault()
@@ -198,11 +215,13 @@ export default function AccountPage({ onNavigate }) {
       <div className="account-layout">
         <nav className="account-menu panel panel-pad" aria-label="Account sections">
           {[
-            ['profile', 'Profile'],
-            ['addresses', 'Saved addresses'],
-            ['orders', 'Order history'],
-          ].map(([key, label]) => (
-            <button className={tab === key ? 'active' : ''} key={key} onClick={() => setTab(key)} type="button">{label}</button>
+            ['profile', 'Profile', UserRound],
+            ['addresses', 'Saved addresses', MapPin],
+            ['orders', 'Order history', History],
+          ].map(([key, label, Icon]) => (
+            <button className={tab === key ? 'active' : ''} key={key} onClick={() => setTab(key)} type="button">
+              <Icon aria-hidden="true" size={18} strokeWidth={1.9} />{label}
+            </button>
           ))}
         </nav>
 
@@ -227,7 +246,7 @@ export default function AccountPage({ onNavigate }) {
                 <div className="form-field"><label htmlFor="recipient-name">Recipient full name</label><input className="input" id="recipient-name" name="recipient_full_name" onChange={updateAddressField} required value={form.recipient_full_name} /></div>
                 <div className="form-field"><label htmlFor="recipient-mobile">Recipient mobile number</label><input className="input" id="recipient-mobile" name="recipient_mobile_number" onChange={updateAddressField} required value={form.recipient_mobile_number} /></div>
                 <div className="form-field"><label htmlFor="full-address">Street and address details</label><textarea className="textarea" id="full-address" name="full_address" onChange={updateAddressField} required value={form.full_address} /></div>
-                <div className="form-field"><label htmlFor="barangay">Covered barangay</label><select className="select" id="barangay" name="barangay_id" onChange={updateAddressField} required value={form.barangay_id}><option value="">Select a barangay</option>{barangays.map((barangay) => <option key={barangay.id} value={barangay.id}>{barangay.name} - {barangay.delivery_zone_name} (PHP {barangay.fixed_delivery_fee})</option>)}</select></div>
+                <div className="form-field"><label htmlFor="barangay">Tagum City barangay</label><select className="select" id="barangay" name="barangay_id" onChange={updateAddressField} required value={form.barangay_id}><option value="">Select a Tagum City barangay</option>{barangays.map((barangay) => <option key={barangay.id} value={barangay.id}>{barangay.name} - {barangay.delivery_zone_name} (PHP {barangay.fixed_delivery_fee})</option>)}</select></div>
                 <div className="form-field"><label htmlFor="landmark">Landmark (optional)</label><input className="input" id="landmark" name="landmark" onChange={updateAddressField} value={form.landmark} /></div>
                 <div className="form-field"><label htmlFor="delivery-instructions">Delivery instructions (optional)</label><textarea className="textarea" id="delivery-instructions" name="delivery_instructions" onChange={updateAddressField} value={form.delivery_instructions} /></div>
                 <label className="checkbox-field"><input checked={form.is_default} name="is_default" onChange={updateAddressField} type="checkbox" /> Set as my default address</label>
@@ -235,7 +254,9 @@ export default function AccountPage({ onNavigate }) {
                 <div className="address-geocode">
                   <label className="form-field" htmlFor="geocode-query">Find the delivery map pin</label>
                   <input className="input" id="geocode-query" onChange={(event) => setGeocodeText(event.target.value)} placeholder="Search using your full address" value={geocodeText} />
-                  <button className="button ghost small" onClick={searchAddress} type="button">Search map locations</button>
+                  <button className="button ghost small" onClick={searchAddress} type="button">
+                    <Search aria-hidden="true" size={16} strokeWidth={1.9} />Search map locations
+                  </button>
                 </div>
                 {!!geocodeResults.length && (
                   <div className="geocode-results" role="group" aria-label="Geocoded map locations">
@@ -284,6 +305,13 @@ export default function AccountPage({ onNavigate }) {
             <div className="order-list">
               {orders.map((order) => <OrderHistoryRow key={order.id} order={order} onNavigate={onNavigate} />)}
             </div>
+            {orderPagination.total > 0 && (
+              <div className="row" aria-label="Order history pages">
+                <span className="small-text muted">Page {orderPagination.current_page} of {orderPagination.last_page} · {orderPagination.total} orders</span>
+                <button className="button ghost small" disabled={orderPage <= 1} onClick={() => { setError(''); setOrderPage((current) => current - 1) }} type="button">Previous</button>
+                <button className="button ghost small" disabled={orderPage >= orderPagination.last_page} onClick={() => { setError(''); setOrderPage((current) => current + 1) }} type="button">Next</button>
+              </div>
+            )}
           </section>
         )}
       </div>

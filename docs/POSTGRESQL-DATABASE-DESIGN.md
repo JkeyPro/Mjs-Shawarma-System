@@ -222,7 +222,7 @@ employee's sessions are invalidated.
 | created_at | TIMESTAMPTZ | NO | now() | |
 | updated_at | TIMESTAMPTZ | NO | now() | |
 
-Confirmed system roles: `manager`, `cashier`, and `kitchen_staff`. Managers may
+Confirmed system roles: `manager` and `cashier`. Managers may
 create employees and assign only these fixed roles; custom permission grants
 are not exposed. Managers may create other Managers.
 
@@ -262,7 +262,7 @@ Use an active-assignment partial unique index:
 
 The staff-security migration adds nullable `revoked_by_employee_id` referencing
 the employee who revoked the assignment. Only active locations may be assigned.
-Managers have cross-location access; Cashier and Kitchen Staff operations are
+Managers have cross-location access; Cashier operations are
 restricted to active assigned locations.
 
 #### Employee security and audit history
@@ -277,9 +277,9 @@ The staff-security migration adds:
   `employees.terminated_by_employee_id`.
 - A check constraint requiring `users.session_version > 0`.
 
-The `kitchen_staff` role is restricted to the assigned-location preparation
+Cashiers are restricted to the assigned-location preparation
 queue and the `confirmed` → `preparing` → `ready` transitions. It cannot
-complete handoffs. Cashier preparation behavior remains in place.
+queue and also handle order handoffs.
 
 Managers retain cross-location access as confirmed. Cashiers require an active
 assignment to the order's location.
@@ -1113,10 +1113,13 @@ provide sufficient core state and history fields for the initial schema.
 
 ### Deferred implementation decisions
 
-1. **Just Routing official API details**
-   - Implementation verification is required for current endpoints, authentication,
-     payloads, response fields, free-plan behavior, and provider-specific errors.
-     No provider endpoint or credential details are approved or documented here.
+1. **Just Routing plan limits and resilience policy**
+   - The REST request contract is recorded in the confirmed routing requirements
+     and was checked against the provider's current official Distance Matrix,
+     Geocode, and Authentication references.
+   - Do not hard-code a numeric plan quota, caching policy, or retry behavior
+     without a separate approved decision. Actual API key values remain backend
+     environment secrets and are never stored in the database design.
 
 2. **Failed-refund retry/reprocessing**
    - Deferred. The schema preserves `failed` records and audit history, but no
@@ -1125,7 +1128,7 @@ provide sufficient core state and history fields for the initial schema.
 3. **Additional staff workflows**
    - Manager-only onboarding, fixed role assignment, temporary-password change,
      session expiry/revocation, immutable role/deactivation history, and the
-     Kitchen Staff preparation scope are confirmed for the initial release.
+     Cashier preparation scope is confirmed for the initial release.
      Other staff workflows remain deferred until separately specified.
 
 ## 16. Manager reporting implementation

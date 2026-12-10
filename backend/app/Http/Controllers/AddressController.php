@@ -14,23 +14,12 @@ class AddressController extends Controller
 {
     public function barangays(): JsonResponse
     {
-        $barangays = DB::table('barangays')
-            ->join('delivery_zone_barangays', 'delivery_zone_barangays.barangay_id', '=', 'barangays.id')
-            ->join('delivery_zones', 'delivery_zones.id', '=', 'delivery_zone_barangays.delivery_zone_id')
-            ->where('barangays.is_active', true)
-            ->where('delivery_zones.is_active', true)
-            ->select([
-                'barangays.id',
-                'barangays.name',
-                'delivery_zones.id as delivery_zone_id',
-                'delivery_zones.name as delivery_zone_name',
-                'delivery_zones.fixed_delivery_fee',
-            ])
+        $barangays = Barangay::query()
+            ->where('city', 'Tagum City')
+            ->where('is_active', true)
+            ->select(['id', 'name'])
             ->orderBy('barangays.name')
             ->get()
-            ->groupBy('id')
-            ->filter(fn ($zones) => $zones->count() === 1)
-            ->map(fn ($zones) => $zones->first())
             ->values();
 
         return response()->json(['barangays' => $barangays]);
@@ -66,20 +55,20 @@ class AddressController extends Controller
 
         $validated = $request->validate([
             'label' => ['nullable', 'string', 'max:64'],
-            'recipient_full_name' => ['required', 'string', 'max:150'],
             'recipient_mobile_number' => ['required', 'string', 'max:32'],
             'full_address' => ['required', 'string', 'max:5000'],
             'barangay_id' => ['required', 'integer', 'exists:barangays,id'],
             'landmark' => ['nullable', 'string', 'max:2000'],
             'delivery_instructions' => ['nullable', 'string', 'max:2000'],
-            'latitude' => ['required', 'numeric', 'between:-90,90'],
-            'longitude' => ['required', 'numeric', 'between:-180,180'],
-            'map_pin_confirmed' => ['required', 'accepted'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'is_default' => ['sometimes', 'boolean'],
         ]);
+        $mapPinConfirmed = $request->boolean('map_pin_confirmed');
 
         $barangay = Barangay::query()
             ->whereKey($validated['barangay_id'])
+            ->where('city', 'Tagum City')
             ->where('is_active', true)
             ->whereHas('zones', function ($query): void {
                 $query->where('is_active', true);
@@ -92,7 +81,7 @@ class AddressController extends Controller
             ]);
         }
 
-        $address = DB::transaction(function () use ($profile, $validated, $barangay): CustomerAddress {
+        $address = DB::transaction(function () use ($profile, $validated, $barangay, $mapPinConfirmed): CustomerAddress {
             $isDefault = (bool) ($validated['is_default'] ?? false);
             if ($isDefault) {
                 $profile->addresses()->update(['is_default' => false]);
@@ -101,15 +90,15 @@ class AddressController extends Controller
             return CustomerAddress::create([
                 'customer_profile_id' => $profile->id,
                 'label' => $validated['label'] ?? null,
-                'recipient_full_name' => trim($validated['recipient_full_name']),
+                'recipient_full_name' => trim($profile->full_name),
                 'recipient_mobile_number' => trim($validated['recipient_mobile_number']),
                 'full_address' => trim($validated['full_address']),
                 'barangay_id' => $barangay->id,
                 'landmark' => $validated['landmark'] ?? null,
                 'delivery_instructions' => $validated['delivery_instructions'] ?? null,
-                'latitude' => round((float) $validated['latitude'], 6, PHP_ROUND_HALF_UP),
-                'longitude' => round((float) $validated['longitude'], 6, PHP_ROUND_HALF_UP),
-                'map_pin_confirmed_at' => now(),
+                'latitude' => isset($validated['latitude']) ? round((float) $validated['latitude'], 6, PHP_ROUND_HALF_UP) : null,
+                'longitude' => isset($validated['longitude']) ? round((float) $validated['longitude'], 6, PHP_ROUND_HALF_UP) : null,
+                'map_pin_confirmed_at' => $mapPinConfirmed ? now() : null,
                 'is_default' => $isDefault,
             ]);
         });
@@ -126,19 +115,19 @@ class AddressController extends Controller
 
         $validated = $request->validate([
             'label' => ['nullable', 'string', 'max:64'],
-            'recipient_full_name' => ['required', 'string', 'max:150'],
             'recipient_mobile_number' => ['required', 'string', 'max:32'],
             'full_address' => ['required', 'string', 'max:5000'],
             'barangay_id' => ['required', 'integer', 'exists:barangays,id'],
             'landmark' => ['nullable', 'string', 'max:2000'],
             'delivery_instructions' => ['nullable', 'string', 'max:2000'],
-            'latitude' => ['required', 'numeric', 'between:-90,90'],
-            'longitude' => ['required', 'numeric', 'between:-180,180'],
-            'map_pin_confirmed' => ['required', 'accepted'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'is_default' => ['sometimes', 'boolean'],
         ]);
+        $mapPinConfirmed = $request->boolean('map_pin_confirmed');
         $barangay = Barangay::query()
             ->whereKey($validated['barangay_id'])
+            ->where('city', 'Tagum City')
             ->where('is_active', true)
             ->whereHas('zones', fn ($query) => $query->where('is_active', true))
             ->first();
@@ -149,22 +138,22 @@ class AddressController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($profile, $address, $validated, $barangay): void {
+        DB::transaction(function () use ($profile, $address, $validated, $barangay, $mapPinConfirmed): void {
             if ($validated['is_default'] ?? false) {
                 $profile->addresses()->where('id', '<>', $address->id)->update(['is_default' => false]);
             }
 
             $address->update([
                 'label' => $validated['label'] ?? null,
-                'recipient_full_name' => trim($validated['recipient_full_name']),
+                'recipient_full_name' => trim($profile->full_name),
                 'recipient_mobile_number' => trim($validated['recipient_mobile_number']),
                 'full_address' => trim($validated['full_address']),
                 'barangay_id' => $barangay->id,
                 'landmark' => $validated['landmark'] ?? null,
                 'delivery_instructions' => $validated['delivery_instructions'] ?? null,
-                'latitude' => round((float) $validated['latitude'], 6, PHP_ROUND_HALF_UP),
-                'longitude' => round((float) $validated['longitude'], 6, PHP_ROUND_HALF_UP),
-                'map_pin_confirmed_at' => now(),
+                'latitude' => isset($validated['latitude']) ? round((float) $validated['latitude'], 6, PHP_ROUND_HALF_UP) : null,
+                'longitude' => isset($validated['longitude']) ? round((float) $validated['longitude'], 6, PHP_ROUND_HALF_UP) : null,
+                'map_pin_confirmed_at' => $mapPinConfirmed ? now() : null,
                 'is_default' => (bool) ($validated['is_default'] ?? $address->is_default),
             ]);
         });

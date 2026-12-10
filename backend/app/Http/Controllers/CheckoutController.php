@@ -16,15 +16,12 @@ class CheckoutController extends Controller
     {
         $validated = $request->validate([
             'address_id' => ['required', 'integer'],
-            'promotion_codes' => ['sometimes', 'array', 'max:2'],
-            'promotion_codes.*' => ['required', 'string', 'max:64', 'distinct'],
         ]);
 
         return response()->json([
             'quote' => $this->checkout->quote(
                 user: $request->user(),
                 addressId: (int) $validated['address_id'],
-                promotionCodes: $validated['promotion_codes'] ?? [],
             ),
         ]);
     }
@@ -34,9 +31,8 @@ class CheckoutController extends Controller
         $validated = $request->validate([
             'address_id' => ['required', 'integer'],
             'payment_method' => ['required', 'string', 'in:cod,gcash'],
+            'selected_location_id' => ['sometimes', 'integer'],
             'manager_override_location_id' => ['sometimes', 'integer'],
-            'promotion_codes' => ['sometimes', 'array', 'max:2'],
-            'promotion_codes.*' => ['required', 'string', 'max:64', 'distinct'],
         ]);
 
         $employee = $request->user()?->employee;
@@ -52,11 +48,13 @@ class CheckoutController extends Controller
             user: $request->user(),
             addressId: (int) $validated['address_id'],
             method: $validated['payment_method'],
+            customerSelectedLocationId: isset($validated['selected_location_id'])
+                ? (int) $validated['selected_location_id']
+                : null,
             managerOverrideLocationId: isset($validated['manager_override_location_id'])
                 ? (int) $validated['manager_override_location_id']
                 : null,
             managerOverrideEmployeeId: $managerOverrideEmployeeId,
-            promotionCodes: $validated['promotion_codes'] ?? [],
         );
 
         return response()->json([

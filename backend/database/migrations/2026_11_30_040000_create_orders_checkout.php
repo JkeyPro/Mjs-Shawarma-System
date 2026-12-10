@@ -165,7 +165,7 @@ return new class extends Migration
         DB::statement(
             "ALTER TABLE public.order_assignment_history
              ADD CONSTRAINT order_assignment_history_method_check
-             CHECK (assignment_method IN ('automatic','manager_override'))"
+             CHECK (assignment_method IN ('automatic','manager_override','customer_choice'))"
         );
 
         Schema::table('inventory_reservations', function (Blueprint $table): void {

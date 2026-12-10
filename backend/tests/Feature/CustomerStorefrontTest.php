@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\DB;
@@ -97,6 +98,16 @@ final class CustomerStorefrontTest extends TestCase
             ->assertJsonPath('categories.0.name', 'Wraps');
     }
 
+    public function test_delivery_barangay_list_includes_all_23_active_tagum_city_barangays(): void
+    {
+        $this->getJson('/api/delivery/barangays')
+            ->assertOk()
+            ->assertJsonCount(23, 'barangays')
+            ->assertJsonFragment(['name' => 'Apokon'])
+            ->assertJsonFragment(['name' => 'Magugpo Poblacion'])
+            ->assertJsonFragment(['name' => 'Visayan Village']);
+    }
+
     public function test_adding_a_product_increments_the_persistent_cart_without_reserving_stock(): void
     {
         $customer = $this->createCustomer('cart-shopper@example.com');
@@ -123,7 +134,7 @@ final class CustomerStorefrontTest extends TestCase
         $this->assertDatabaseCount('inventory_reservations', 0);
     }
 
-    public function test_customer_order_history_and_detail_are_scoped_to_its_owner(): void
+    public function test_customer_order_history_detail_and_reorder_are_scoped_to_its_owner(): void
     {
         $owner = $this->createCustomer('owner@example.com');
         $other = $this->createCustomer('other@example.com');
@@ -183,6 +194,46 @@ final class CustomerStorefrontTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        $products = collect([
+            ['sku' => 'REORDER-WRAP-1', 'name' => 'Reorder Wrap 1'],
+            ['sku' => 'REORDER-WRAP-2', 'name' => 'Reorder Wrap 2'],
+            ['sku' => 'REORDER-WRAP-3', 'name' => 'Reorder Wrap 3'],
+        ])->map(fn (array $attributes): Product => Product::create([
+            ...$attributes,
+            'description' => null,
+            'base_price' => '100.00',
+            'is_active' => true,
+            'is_available' => true,
+        ]));
+        DB::table('order_items')->insert($products->map(fn (Product $product, int $index): array => [
+            'order_id' => $orderId,
+            'product_id' => $product->id,
+            'product_name_snapshot' => $product->name,
+            'unit_price_snapshot' => '100.00',
+            'quantity' => $index + 1,
+            'line_total_snapshot' => (string) (($index + 1) * 100).'.00',
+        ])->all());
+        $cartId = (int) DB::table('carts')->insertGetId([
+            'customer_profile_id' => $owner['profile_id'],
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('cart_items')->insert([
+            [
+                'cart_id' => $cartId,
+                'product_id' => $products[0]->id,
+                'quantity' => 2,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'cart_id' => $cartId,
+                'product_id' => $products[1]->id,
+                'quantity' => 4,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
 
         $this->actingAs($owner['user']);
         $this->getJson('/api/orders')->assertOk()
@@ -191,6 +242,37 @@ final class CustomerStorefrontTest extends TestCase
             ->assertJsonPath('order.order_number', 'ORD-STOREFRONT-001');
         $this->actingAs($other['user']);
         $this->getJson('/api/orders/'.$orderId)->assertNotFound();
+        $this->postJson('/api/orders/'.$orderId.'/reorder')->assertNotFound();
+
+        $cartItemSelects = 0;
+        DB::listen(static function (QueryExecuted $query) use (&$cartItemSelects): void {
+            if (str_starts_with(strtolower(ltrim($query->sql)), 'select')
+                && str_contains(strtolower($query->sql), 'cart_items')) {
+                $cartItemSelects++;
+            }
+        });
+
+        $this->actingAs($owner['user'])
+            ->postJson('/api/orders/'.$orderId.'/reorder')
+            ->assertOk()
+            ->assertJsonPath('cart_id', $cartId);
+
+        $this->assertSame(1, $cartItemSelects);
+        $this->assertDatabaseHas('cart_items', [
+            'cart_id' => $cartId,
+            'product_id' => $products[0]->id,
+            'quantity' => 3,
+        ]);
+        $this->assertDatabaseHas('cart_items', [
+            'cart_id' => $cartId,
+            'product_id' => $products[1]->id,
+            'quantity' => 6,
+        ]);
+        $this->assertDatabaseHas('cart_items', [
+            'cart_id' => $cartId,
+            'product_id' => $products[2]->id,
+            'quantity' => 3,
+        ]);
     }
 
     private function createCustomer(string $email): array

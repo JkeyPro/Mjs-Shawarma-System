@@ -56,7 +56,7 @@ class ManagerStaffController extends Controller
             ],
             'mobile_number' => ['nullable', 'string', 'max:32'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'role' => ['required', 'string', Rule::in(['manager', 'cashier', 'kitchen_staff'])],
+            'role' => ['required', 'string', Rule::in(['manager', 'cashier'])],
             'password' => ['required', 'string', 'min:10', 'confirmed'],
             'permissions' => ['prohibited'],
         ]);
@@ -121,7 +121,7 @@ class ManagerStaffController extends Controller
     ): JsonResponse {
         $manager = $this->manager($request);
         $data = $request->validate([
-            'role' => ['required', 'string', Rule::in(['manager', 'cashier', 'kitchen_staff'])],
+            'role' => ['required', 'string', Rule::in(['manager', 'cashier'])],
             'permissions' => ['prohibited'],
         ]);
 

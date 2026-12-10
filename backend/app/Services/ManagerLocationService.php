@@ -13,7 +13,11 @@ class ManagerLocationService
         private readonly CartDeploymentLockCoordinator $deploymentLocks,
     ) {}
 
-    public function index(): array
+    public function index(
+        bool $includeMobileCarts = true,
+        bool $includeDeployments = true,
+        bool $activeDeploymentsOnly = false,
+    ): array
     {
         $locations = DB::table('locations')
             ->leftJoin('inventory_accounts', function ($join): void {
@@ -35,43 +39,58 @@ class ManagerLocationService
                 'inventory_accounts.is_active as inventory_account_active',
             ]);
 
-        $mobileCarts = DB::table('mobile_carts')
-            ->leftJoin('inventory_accounts', function ($join): void {
-                $join->on('inventory_accounts.mobile_cart_id', '=', 'mobile_carts.id')
-                    ->whereNull('inventory_accounts.location_id');
-            })
-            ->orderBy('mobile_carts.id')
-            ->get([
-                'mobile_carts.id',
-                'mobile_carts.asset_code',
-                'mobile_carts.status',
-                'mobile_carts.status_changed_at',
-                'mobile_carts.retired_at',
-                'mobile_carts.latitude',
-                'mobile_carts.longitude',
-                'mobile_carts.routing_coordinates_confirmed_at',
-                'inventory_accounts.id as inventory_account_id',
-                'inventory_accounts.is_active as inventory_account_active',
-            ]);
+        $mobileCarts = collect();
+        if ($includeMobileCarts) {
+            $mobileCarts = DB::table('mobile_carts')
+                ->leftJoin('inventory_accounts', function ($join): void {
+                    $join->on('inventory_accounts.mobile_cart_id', '=', 'mobile_carts.id')
+                        ->whereNull('inventory_accounts.location_id');
+                })
+                ->orderBy('mobile_carts.id')
+                ->get([
+                    'mobile_carts.id',
+                    'mobile_carts.asset_code',
+                    'mobile_carts.name',
+                    'mobile_carts.details',
+                    'mobile_carts.status',
+                    'mobile_carts.status_changed_at',
+                    'mobile_carts.retired_at',
+                    'mobile_carts.latitude',
+                    'mobile_carts.longitude',
+                    'mobile_carts.routing_coordinates_confirmed_at',
+                    'inventory_accounts.id as inventory_account_id',
+                    'inventory_accounts.is_active as inventory_account_active',
+                ]);
+        }
 
-        $deployments = DB::table('cart_deployments')
-            ->join('mobile_carts', 'mobile_carts.id', '=', 'cart_deployments.mobile_cart_id')
-            ->join('locations', 'locations.id', '=', 'cart_deployments.location_id')
-            ->orderByDesc('cart_deployments.scheduled_start_at')
-            ->orderByDesc('cart_deployments.id')
-            ->get([
-                'cart_deployments.id',
-                'cart_deployments.mobile_cart_id',
-                'mobile_carts.asset_code',
-                'cart_deployments.location_id',
-                'locations.name as location_name',
-                'cart_deployments.status',
-                'cart_deployments.scheduled_start_at',
-                'cart_deployments.scheduled_end_at',
-                'cart_deployments.started_at',
-                'cart_deployments.closed_at',
-                'cart_deployments.cancelled_at',
-            ]);
+        $deployments = collect();
+        if ($includeDeployments) {
+            $deploymentQuery = DB::table('cart_deployments')
+                ->join('mobile_carts', 'mobile_carts.id', '=', 'cart_deployments.mobile_cart_id')
+                ->join('locations', 'locations.id', '=', 'cart_deployments.location_id');
+            if ($activeDeploymentsOnly) {
+                $deploymentQuery->where('cart_deployments.status', 'active');
+            }
+            $deployments = $deploymentQuery
+                ->orderByDesc('cart_deployments.scheduled_start_at')
+                ->orderByDesc('cart_deployments.id')
+                ->get([
+                    'cart_deployments.id',
+                    'cart_deployments.mobile_cart_id',
+                    'mobile_carts.asset_code',
+                    'mobile_carts.name as mobile_cart_name',
+                    'cart_deployments.location_id',
+                    'locations.name as location_name',
+                    'locations.latitude as location_latitude',
+                    'locations.longitude as location_longitude',
+                    'cart_deployments.status',
+                    'cart_deployments.scheduled_start_at',
+                    'cart_deployments.scheduled_end_at',
+                    'cart_deployments.started_at',
+                    'cart_deployments.closed_at',
+                    'cart_deployments.cancelled_at',
+                ]);
+        }
 
         return [
             'locations' => $locations,
@@ -159,6 +178,8 @@ class ManagerLocationService
             $now = now();
             $cartId = DB::table('mobile_carts')->insertGetId([
                 'asset_code' => mb_strtoupper(trim($data['asset_code'])),
+                'name' => trim($data['name']),
+                'details' => isset($data['details']) ? trim($data['details']) : null,
                 'status' => 'in_service',
                 'status_changed_at' => $now,
                 'retired_at' => null,
@@ -196,6 +217,12 @@ class ManagerLocationService
             }
 
             $attributes = ['updated_at' => now()];
+            if (array_key_exists('name', $data)) {
+                $attributes['name'] = trim($data['name']);
+            }
+            if (array_key_exists('details', $data)) {
+                $attributes['details'] = $data['details'] === null ? null : trim($data['details']);
+            }
             if (array_key_exists('status', $data) && $data['status'] !== $cart->status) {
                 $validTransition = ($cart->status === 'in_service'
                         && in_array($data['status'], ['maintenance', 'retired'], true))

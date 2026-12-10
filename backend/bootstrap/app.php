@@ -15,6 +15,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
+        // API clients must receive JSON 401 responses. There is no named web
+        // login route in this SPA, so Laravel must not try to redirect guests.
+        $middleware->redirectGuestsTo(fn (Request $request): ?string => null);
         $middleware->alias([
             'account.session' => EnforceAccountSessionPolicy::class,
         ]);

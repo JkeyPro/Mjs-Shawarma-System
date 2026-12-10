@@ -20,6 +20,8 @@ class Payment extends Model
     {
         return [
             'original_amount' => 'decimal:2',
+            'cash_received' => 'decimal:2',
+            'change_amount' => 'decimal:2',
             'remaining_refundable_amount' => 'decimal:2',
         ];
     }

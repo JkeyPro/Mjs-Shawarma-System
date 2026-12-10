@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../../auth/useAuth.js'
+import { getPostLoginPath } from '../../../app/paths.js'
 
 export default function AuthPage({ mode }) {
   const { login, register, user } = useAuth()
@@ -16,6 +17,7 @@ export default function AuthPage({ mode }) {
   })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const submitInFlight = useRef(false)
   const isRegister = mode === 'register'
   const returnTo = searchParams.get('returnTo')
   const safeReturnTo = returnTo?.startsWith('/') && !returnTo.startsWith('//')
@@ -24,14 +26,7 @@ export default function AuthPage({ mode }) {
 
   useEffect(() => {
     if (!user) return
-    const employeeRoute = user.employee?.roles?.includes('manager')
-      ? '/manager/overview'
-      : user.employee?.roles?.includes('cashier')
-        ? '/cashier/dashboard'
-        : user.employee?.roles?.includes('kitchen_staff')
-          ? '/kitchen/orders'
-        : '/account'
-    navigate(safeReturnTo ?? employeeRoute, { replace: true })
+    navigate(getPostLoginPath(user, safeReturnTo), { replace: true })
   }, [user, safeReturnTo, navigate])
 
   const update = (event) => {
@@ -40,20 +35,15 @@ export default function AuthPage({ mode }) {
 
   const submit = async (event) => {
     event.preventDefault()
+    if (submitInFlight.current) return
+    submitInFlight.current = true
     setError('')
     setBusy(true)
     try {
       const nextUser = isRegister
         ? await register(values)
         : await login({ email: values.email, password: values.password })
-      const employeeRoute = nextUser.employee?.roles?.includes('manager')
-        ? '/manager/overview'
-        : nextUser.employee?.roles?.includes('cashier')
-          ? '/cashier/dashboard'
-          : nextUser.employee?.roles?.includes('kitchen_staff')
-            ? '/kitchen/orders'
-          : '/account'
-      navigate(safeReturnTo ?? employeeRoute, { replace: true })
+      navigate(getPostLoginPath(nextUser, safeReturnTo), { replace: true })
     } catch (requestError) {
       setError(
         requestError.response?.data?.message
@@ -61,6 +51,7 @@ export default function AuthPage({ mode }) {
         ?? 'We could not complete your request. Please check your details and try again.',
       )
     } finally {
+      submitInFlight.current = false
       setBusy(false)
     }
   }
@@ -68,10 +59,11 @@ export default function AuthPage({ mode }) {
   return (
     <main className="auth-page">
       <section className="auth-brand-panel">
-        <span className="eyebrow">MJ's Shawarma</span>
+        <img className="auth-brand-logo" src="/images/mj-logo.png" alt="MJ's Shawarma" />
+        <span className="eyebrow">Always best. Freshly made.</span>
         <h1>{isRegister ? 'Good food starts with a good account.' : 'Welcome back.'}</h1>
         <p>Order freshly prepared favorites and keep your delivery details in one place.</p>
-        <div className="auth-brand-mark" aria-hidden="true">MJ</div>
+        <div className="auth-brand-footer">Fresh off the grill <span aria-hidden="true">·</span> Tagum City</div>
       </section>
       <section className="auth-form-wrap">
         <div className="page-heading">
@@ -109,7 +101,7 @@ export default function AuthPage({ mode }) {
               <input className="input" autoComplete="new-password" id="password_confirmation" minLength={10} name="password_confirmation" onChange={update} required type="password" value={values.password_confirmation} />
             </div>
           )}
-          <button className="button block" disabled={busy} type="submit">
+          <button aria-busy={busy} className="button block" disabled={busy} type="submit">
             {busy ? 'Please wait...' : isRegister ? 'Create account' : 'Sign in'}
           </button>
         </form>

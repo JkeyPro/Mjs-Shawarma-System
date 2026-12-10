@@ -47,6 +47,7 @@ class ManagerCoverageController extends Controller
                 'employees.full_name as assigned_by',
             ]);
         $barangays = DB::table('barangays')
+            ->where('barangays.city', 'Tagum City')
             ->leftJoin(
                 'active_delivery_zone_barangays',
                 'active_delivery_zone_barangays.barangay_id',
