@@ -15,7 +15,10 @@ export const statusLabels = {
   expired: 'Expired',
 }
 
+import axios from 'axios'
+
 export function apiErrorMessage(error, fallback) {
+  if (axios.isCancel(error)) return ''
   return error.response?.data?.message
     ?? Object.values(error.response?.data?.errors ?? {})[0]?.[0]
     ?? fallback

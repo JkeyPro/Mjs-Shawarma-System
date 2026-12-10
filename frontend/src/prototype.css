@@ -2,7 +2,7 @@
 .brand { display: flex; align-items: center; gap: 10px; min-width: 205px; }
 .brand-mark { width: 43px; height: 43px; display: block; object-fit: contain; background: var(--yellow); border: 2px solid var(--yellow); border-radius: 9px; box-shadow: inset 0 0 0 2px #fff; }
 .brand-mark span { display: block; font-size: 7px; }
-.brand-name { font: 800 16px/1.1 "Outfit", sans-serif; }
+.brand-name { font: 800 16px/1.1 "Plus Jakarta Sans", Arial, sans-serif; }
 .brand-tag { margin-top: 3px; color: var(--muted); font-size: 8px; font-weight: 700; letter-spacing: .05em; }
 .main-nav { display: flex; align-items: center; justify-content: center; gap: 30px; flex: 1; height: 100%; }
 .nav-link { height: 100%; display: grid; place-items: center; position: relative; font-size: 12px; font-weight: 700; color: #5a514c; cursor: pointer; }
@@ -59,7 +59,7 @@
 .product-name { margin: 9px 0 3px; font-size: 12px; font-weight: 800; }
 .product-description { min-height: 26px; margin: 0; color: var(--muted); font-size: 10px; line-height: 1.4; }
 .product-buy { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.price { color: var(--red); font: 800 17px "Outfit", sans-serif; white-space: nowrap; }
+.price { color: var(--red); font: 800 17px "Plus Jakarta Sans", Arial, sans-serif; white-space: nowrap; }
 .add-button { width: 34px; height: 32px; border: 0; border-radius: 8px; color: var(--white); background: var(--red); font-size: 20px; line-height: 1; cursor: pointer; }
 .add-button:hover { background: var(--red-dark); }
 .category-row { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 5px; }
@@ -90,7 +90,7 @@
 .quantity button { width: 23px; height: 25px; padding: 0; border: 0; color: var(--red); background: transparent; font-weight: 800; cursor: pointer; }
 .quantity strong { min-width: 16px; text-align: center; }
 .remove-link, .text-button { padding: 0; border: 0; background: none; color: var(--red); font-size: 11px; font-weight: 700; cursor: pointer; }
-.summary-total { font: 800 27px "Outfit", sans-serif; color: var(--red); }
+.summary-total { font: 800 27px "Plus Jakarta Sans", Arial, sans-serif; color: var(--red); }
 .summary-row { display: flex; justify-content: space-between; gap: 14px; margin: 11px 0; font-size: 12px; }
 .checkout-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(270px, .8fr); gap: 18px; align-items: start; }
 .payment-choice { padding: 14px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
@@ -133,7 +133,7 @@ th { color: var(--muted); background: var(--cream); font-size: 10px; }
 .cashier-page-title { margin-bottom: 18px; }
 .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .stat-card { padding: 17px; }
-.stat-value { display: block; margin: 8px 0 4px; font: 800 25px "Outfit", sans-serif; }
+.stat-value { display: block; margin: 8px 0 4px; font: 800 25px "Plus Jakarta Sans", Arial, sans-serif; }
 .stat-label { color: var(--muted); font-size: 11px; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, .8fr); gap: 14px; }
 .sales-chart { height: 185px; display: flex; align-items: end; justify-content: space-around; gap: 10px; padding: 18px 8px 0; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(to bottom, transparent 0 43px, #f3eee8 44px 45px); }
@@ -155,7 +155,7 @@ th { color: var(--muted); background: var(--cream); font-size: 10px; }
 .order-card h3 { margin: 0 0 5px; color: var(--red); }
 .order-card .button { margin-top: 10px; }
 .payment-layout { display: grid; grid-template-columns: minmax(250px, .8fr) minmax(0, 1.4fr); gap: 16px; align-items: stretch; }
-.cash-input { min-height: 54px; font: 800 25px "Outfit", sans-serif; }
+.cash-input { min-height: 54px; font: 800 25px "Plus Jakarta Sans", Arial, sans-serif; }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 12px 0; }
 .keypad button { min-height: 37px; border: 1px solid var(--line); border-radius: 7px; background: var(--cream); font-weight: 700; cursor: pointer; }
 .receipt-paper { width: min(100%, 410px); margin: 0 auto; padding: 25px; border: 1px dashed #d8cbbf; background: #fff; }
@@ -165,11 +165,11 @@ th { color: var(--muted); background: var(--cream); font-size: 10px; }
 .analytics-chart-wrap { width: 100%; overflow: hidden; }
 .analytics-chart { display: block; width: 100%; height: auto; min-height: 210px; padding: 0; border: 0; background: none; overflow: visible; }
 .analytics-grid line { stroke: var(--line); stroke-width: 1; }
-.analytics-grid text, .analytics-x-label { fill: var(--muted); font: 10px sans-serif; }
+.analytics-grid text, .analytics-x-label { fill: var(--muted); font: 10px "Plus Jakarta Sans", Arial, sans-serif; }
 .analytics-line { fill: none; stroke: var(--red); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .analytics-point { fill: var(--white); stroke: var(--red); stroke-width: 3; }
 .settings-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
-.manager-sidebar .cashier-brand strong { display: block; margin-top: 2px; font: 800 18px "Outfit", sans-serif; }
+.manager-sidebar .cashier-brand strong { display: block; margin-top: 2px; font: 800 18px "Plus Jakarta Sans", Arial, sans-serif; }
 .manager-sidebar .cashier-logo { width: 64px; height: 64px; }
 .manager-nav-label { margin: 12px 12px 2px; color: #ffd900; font-size: 8px; font-weight: 800; }
 .manager-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
@@ -196,7 +196,7 @@ th { color: var(--muted); background: var(--cream); font-size: 10px; }
 .auth-form-wrap { width: min(470px, calc(100% - 48px)); margin: auto; padding: 38px 0; }
 .approval-modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgb(33 24 21 / 68%); }
 .approval-modal { width: min(430px, 100%); padding: 30px; border-radius: 16px; background: var(--white); box-shadow: 0 20px 70px rgb(0 0 0 / 24%); text-align: center; }
-.approval-modal-icon { width: 48px; height: 48px; margin: 0 auto 15px; display: grid; place-items: center; border-radius: 50%; color: var(--red); background: #fff0e8; font: 800 24px "Outfit", sans-serif; }
+.approval-modal-icon { width: 48px; height: 48px; margin: 0 auto 15px; display: grid; place-items: center; border-radius: 50%; color: var(--red); background: #fff0e8; font: 800 24px "Plus Jakarta Sans", Arial, sans-serif; }
 .approval-modal .eyebrow { margin-bottom: 5px; }
 .approval-modal h2 { margin: 0 0 10px; }
 .approval-modal p:not(.eyebrow) { margin: 0 0 22px; color: var(--muted); line-height: 1.6; }

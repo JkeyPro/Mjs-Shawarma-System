@@ -1,12 +1,16 @@
+
 services:
   db:
     image: postgis/postgis:16-3.4
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?Copy .env.example to .env first}
-      POSTGRES_USER: ${POSTGRES_USER:?Copy .env.example to .env first}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
+      POSTGRES_DB: ${POSTGRES_DB:?Configure POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Configure POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in .env}
+      SHAWARMA_APP_PASSWORD: ${SHAWARMA_APP_PASSWORD:?Configure SHAWARMA_APP_PASSWORD in .env}
+      SHAWARMA_MIGRATOR_PASSWORD: ${SHAWARMA_MIGRATOR_PASSWORD:?Configure SHAWARMA_MIGRATOR_PASSWORD in .env}
+      SHAWARMA_TEST_PASSWORD: ${SHAWARMA_TEST_PASSWORD:?Configure SHAWARMA_TEST_PASSWORD in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/10-postgis.sql:ro
@@ -23,19 +27,76 @@ services:
     working_dir: /var/www/html
     volumes:
       - ./backend:/var/www/html
+      - backend_vendor:/var/www/html/vendor
     environment:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_URL: http://localhost:8000
+      APP_KEY: ${APP_KEY:?Configure APP_KEY in .env}
       DB_CONNECTION: pgsql
       DB_HOST: db
       DB_PORT: 5432
-      DB_DATABASE: ${POSTGRES_DB:?Copy .env.example to .env first}
-      DB_USERNAME: ${POSTGRES_USER:?Copy .env.example to .env first}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
-    command: php artisan serve --host=0.0.0.0 --port=8000
+      DB_DATABASE: ${POSTGRES_DB:?Configure POSTGRES_DB in .env}
+      DB_USERNAME: shawarma_app
+      DB_PASSWORD: ${SHAWARMA_APP_PASSWORD:?Configure SHAWARMA_APP_PASSWORD in .env}
+      DB_URL: ""
+      JUSTROUTING_API_KEY: ${JUSTROUTING_API_KEY:-}
+      JUSTROUTING_BASE_URL: ${JUSTROUTING_BASE_URL:-https://api.justrouting.tech}
+      PHP_CLI_SERVER_WORKERS: "4"
+    # Laravel requires --no-reload to enable PHP_CLI_SERVER_WORKERS.
+    command: php artisan serve --host=0.0.0.0 --port=8000 --no-reload
     ports:
       - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend-migrate:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    working_dir: /var/www/html
+    volumes:
+      - ./backend:/var/www/html
+      - backend_vendor:/var/www/html/vendor
+    environment:
+      APP_ENV: local
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB:?Configure POSTGRES_DB in .env}
+      # Existing application tables are owned by the primary database role.
+      # Use that role for schema migrations so ALTER TABLE works consistently.
+      DB_USERNAME: ${POSTGRES_USER:?Configure POSTGRES_USER in .env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in .env}
+      DB_URL: ""
+    command: ["php", "artisan", "migrate"]
+    profiles:
+      - migration
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend-test:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    working_dir: /var/www/html
+    volumes:
+      - ./backend:/var/www/html
+      - backend_vendor:/var/www/html/vendor
+    environment:
+      APP_ENV: testing
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: shawarma_test
+      DB_USERNAME: shawarma_test
+      DB_PASSWORD: ${SHAWARMA_TEST_PASSWORD:?Configure SHAWARMA_TEST_PASSWORD in .env}
+      DB_URL: ""
+    command: ["./vendor/bin/phpunit", "--configuration=phpunit.pgsql.xml"]
+    profiles:
+      - test
     depends_on:
       db:
         condition: service_healthy
@@ -53,3 +114,6 @@ services:
 
 volumes:
   postgres_data:
+    name: mjsshawarmasystem_postgres_data
+  backend_vendor:
+    name: mjsshawarmasystem_backend_vendor

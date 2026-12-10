@@ -60,7 +60,8 @@ export default function ManagerAnalyticsPage() {
 
   useEffect(() => {
     let active = true
-    api.get('/manager/reports', { params: appliedRange })
+    const controller = new AbortController()
+    api.get('/manager/reports', { params: appliedRange, signal: controller.signal })
       .then(({ data: response }) => {
         if (active) setData(response.reports)
       })
@@ -71,14 +72,16 @@ export default function ManagerAnalyticsPage() {
         if (active) setLoading(false)
       })
 
-    return () => { active = false }
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [appliedRange])
 
   const applyRange = (event) => {
     event.preventDefault()
     setLoading(true)
     setError('')
-    setData(null)
     setAppliedRange({ from, to })
   }
 
@@ -190,7 +193,7 @@ export default function ManagerAnalyticsPage() {
               <div>
                 <h3>Product performance</h3>
                 <p className="small-text muted">
-                  Top 10 by quantity. Completed, paid orders only; item values are before order-level promotions and refunds.
+                  Top 10 by quantity. Completed, paid orders only; item values are before refunds.
                 </p>
               </div>
               <ExportLinks range={appliedRange} report="products" />
@@ -204,29 +207,6 @@ export default function ManagerAnalyticsPage() {
               ]}
               emptyMessage="No completed paid product sales were recorded during this range."
               rows={data.products}
-            />
-          </section>
-
-          <section className="panel panel-pad">
-            <div className="row manager-page-head">
-              <div>
-                <h3>Promotion performance</h3>
-                <p className="small-text muted">
-                  Top 10 by redemptions at successful checkout. Usage stays counted if an order is later cancelled or expires.
-                </p>
-              </div>
-              <ExportLinks range={appliedRange} report="promotions" />
-            </div>
-            <ReportTable
-              columns={[
-                ['code_snapshot', 'Code'],
-                ['name_snapshot', 'Promotion'],
-                ['redemption_count', 'Redemptions'],
-                ['cancelled_or_expired_order_count', 'Later cancelled/expired'],
-                ['discount_amount_php', 'Discounts', (value) => peso.format(Number(value))],
-              ]}
-              emptyMessage="No promotion redemptions were recorded during this range."
-              rows={data.promotions}
             />
           </section>
 

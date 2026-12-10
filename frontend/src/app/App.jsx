@@ -1,11 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import EmptyState from '../components/feedback/EmptyState.jsx'
 import { Storefront } from '../features/customer/Storefront.jsx'
-import WorkspaceContent from '../features/employee/WorkspaceContent.jsx'
-import CashierLayout from '../layouts/CashierLayout.jsx'
-import KitchenLayout from '../layouts/KitchenLayout.jsx'
-import ManagerLayout from '../layouts/ManagerLayout.jsx'
 import { useAuth } from '../auth/useAuth.js'
 import PasswordChangePage from '../features/auth/PasswordChangePage.jsx'
 import {
@@ -15,6 +11,10 @@ import {
   getWorkspaceForPath,
   workspaceRoutes,
 } from './paths.js'
+
+const WorkspaceContent = lazy(() => import('../features/employee/WorkspaceContent.jsx'))
+const CashierLayout = lazy(() => import('../layouts/CashierLayout.jsx'))
+const ManagerLayout = lazy(() => import('../layouts/ManagerLayout.jsx'))
 
 function navigateTo(navigate, routes, key) {
   navigate(getRoutePath(routes, key))
@@ -62,7 +62,13 @@ export function CustomerPage({ page }) {
     <Storefront
       activePage={page}
       getPath={(nextPage) => getRoutePath(customerRoutes, nextPage)}
-      onNavigate={(nextPage) => navigateTo(navigate, customerRoutes, nextPage)}
+    onNavigate={(nextPage, options = {}) => {
+      const path = getRoutePath(customerRoutes, nextPage)
+      const returnTo = options.returnTo
+        ? `?returnTo=${encodeURIComponent(options.returnTo)}`
+        : ''
+      navigate(`${path}${returnTo}`)
+    }}
       onWorkspaceChange={switchWorkspace}
       productId={productId}
     />
@@ -87,7 +93,7 @@ export function EmployeePage({ workspace, page }) {
     return <Navigate to={`/login?returnTo=${encodeURIComponent(location.pathname)}`} replace />
   }
   const roles = user.employee?.roles ?? []
-  const requiredRole = workspace === 'kitchen' ? 'kitchen_staff' : workspace
+  const requiredRole = workspace
   if (!roles.includes(requiredRole)) {
     return (
       <main className="page">
@@ -99,21 +105,19 @@ export function EmployeePage({ workspace, page }) {
     )
   }
 
-  const Layout = workspace === 'manager'
-    ? ManagerLayout
-    : workspace === 'kitchen'
-      ? KitchenLayout
-      : CashierLayout
+  const Layout = workspace === 'manager' ? ManagerLayout : CashierLayout
   const onNavigate = (nextPage) => navigateTo(navigate, routes, nextPage)
 
   return (
-    <Layout
-      page={page}
-      onNavigate={onNavigate}
-      onWorkspaceChange={switchWorkspace}
-    >
-      <WorkspaceContent workspace={workspace} page={page} onNavigate={onNavigate} />
-    </Layout>
+    <Suspense fallback={<main className="page"><p role="status">Loading workspace…</p></main>}>
+      <Layout
+        page={page}
+        onNavigate={onNavigate}
+        onWorkspaceChange={switchWorkspace}
+      >
+        <WorkspaceContent workspace={workspace} page={page} onNavigate={onNavigate} />
+      </Layout>
+    </Suspense>
   )
 }
 

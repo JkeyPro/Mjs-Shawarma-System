@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client.js'
 import { apiErrorMessage, localDateTime, peso, statusLabels } from '../pos/posHelpers.js'
+import useDebouncedValue from '../../../hooks/useDebouncedValue.js'
 
 const orderStatuses = [
   'pending_payment',
@@ -20,6 +21,7 @@ export default function ManagerOrdersPage() {
   const [orders, setOrders] = useState([])
   const [assignmentOptions, setAssignmentOptions] = useState([])
   const [filters, setFilters] = useState({ status: '', channel: '', payment_status: '', search: '' })
+  const debouncedSearch = useDebouncedValue(filters.search, 300)
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [action, setAction] = useState(emptyAction)
@@ -27,23 +29,39 @@ export default function ManagerOrdersPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const ordersController = useRef(null)
 
   const loadOrders = useCallback(async () => {
-    const params = Object.fromEntries(
-      Object.entries(filters).filter(([, value]) => value !== ''),
-    )
+    const params = {}
+    if (filters.status) params.status = filters.status
+    if (filters.channel) params.channel = filters.channel
+    if (filters.payment_status) params.payment_status = filters.payment_status
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
     params.page = page
     params.per_page = 25
-    const { data } = await api.get('/manager/orders', { params })
-    setOrders(data.orders.data)
-    setPagination({
-      current_page: data.orders.current_page,
-      last_page: data.orders.last_page,
-      total: data.orders.total,
-    })
-  }, [filters, page])
+    const controller = new AbortController()
+    ordersController.current?.abort()
+    ordersController.current = controller
+    try {
+      const { data } = await api.get('/manager/orders', { params, signal: controller.signal })
+      if (controller.signal.aborted || ordersController.current !== controller) return
+      setOrders(data.orders.data)
+      setPagination({
+        current_page: data.orders.current_page,
+        last_page: data.orders.last_page,
+        total: data.orders.total,
+      })
+    } finally {
+      if (ordersController.current === controller) {
+        ordersController.current = null
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+  }, [debouncedSearch, filters.channel, filters.payment_status, filters.status, page])
 
   const updateFilter = (name, value) => {
+    ordersController.current?.abort()
+    setError('')
     setLoading(true)
     setPage(1)
     setFilters((current) => ({ ...current, [name]: value }))
@@ -51,14 +69,19 @@ export default function ManagerOrdersPage() {
 
   useEffect(() => {
     let active = true
-    const params = Object.fromEntries(
-      Object.entries(filters).filter(([, value]) => value !== ''),
-    )
+    const params = {}
+    if (filters.status) params.status = filters.status
+    if (filters.channel) params.channel = filters.channel
+    if (filters.payment_status) params.payment_status = filters.payment_status
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
     params.page = page
     params.per_page = 25
-    api.get('/manager/orders', { params })
+    const controller = new AbortController()
+    ordersController.current?.abort()
+    ordersController.current = controller
+    api.get('/manager/orders', { params, signal: controller.signal })
       .then(({ data }) => {
-        if (!active) return
+        if (!active || controller.signal.aborted || ordersController.current !== controller) return
         setOrders(data.orders.data)
         setPagination({
           current_page: data.orders.current_page,
@@ -67,17 +90,29 @@ export default function ManagerOrdersPage() {
         })
       })
       .catch((requestError) => {
-        if (active) setError(apiErrorMessage(requestError, 'Orders could not be loaded.'))
+        if (active && !controller.signal.aborted) {
+          setError(apiErrorMessage(requestError, 'Orders could not be loaded.'))
+        }
       })
       .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => { active = false }
-  }, [filters, page])
+        if (ordersController.current === controller) {
+          ordersController.current = null
+          if (!controller.signal.aborted) setLoading(false)
+        }
+    })
+    return () => {
+      active = false
+      ordersController.current?.abort()
+    }
+  }, [debouncedSearch, filters.channel, filters.payment_status, filters.status, page])
 
   useEffect(() => {
     let active = true
-    api.get('/manager/locations')
+    const controller = new AbortController()
+    api.get('/manager/locations', {
+      params: { active_deployments_only: true },
+      signal: controller.signal,
+    })
       .then(({ data }) => {
         if (!active) return
         const activeLocationIds = new Set(
@@ -112,11 +147,15 @@ export default function ManagerOrdersPage() {
       .catch((requestError) => {
         if (active) setError(apiErrorMessage(requestError, 'Eligible location options could not be loaded.'))
       })
-    return () => { active = false }
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
 
   const refresh = async () => {
     setError('')
+    setLoading(true)
     try {
       await loadOrders()
     } catch (requestError) {
@@ -144,6 +183,7 @@ export default function ManagerOrdersPage() {
     try {
       await request()
       setAction(emptyAction)
+      setLoading(true)
       await loadOrders()
       setSuccess(message)
     } catch (requestError) {
@@ -290,6 +330,7 @@ export default function ManagerOrdersPage() {
           <select
             className="select"
             onChange={(event) => changeActionValue('outcome', event.target.value)}
+            required
             value={values.outcome ?? ''}
           >
             <option value="">Choose outcome</option>
@@ -308,6 +349,7 @@ export default function ManagerOrdersPage() {
           <select
             className="select"
             onChange={(event) => changeActionValue('decision', event.target.value)}
+            required
             value={values.decision ?? ''}
           >
             <option value="">Choose decision</option>
@@ -329,9 +371,7 @@ export default function ManagerOrdersPage() {
     )
   }
 
-  if (loading) {
-    return <section className="panel panel-pad"><p role="status">Loading Manager orders…</p></section>
-  }
+  const listLoading = loading || filters.search !== debouncedSearch
 
   return (
     <section className="panel panel-pad">
@@ -390,9 +430,14 @@ export default function ManagerOrdersPage() {
           </select>
         </label>
       </div>
+      {listLoading && (
+        <p className="small-text muted" role="status">
+          {orders.length ? 'Updating orders…' : 'Loading Manager orders…'}
+        </p>
+      )}
       {error && <p className="form-error" role="alert">{error}</p>}
       {success && <p className="form-success" role="status">{success}</p>}
-      {orders.length === 0 && <p className="muted">No matching orders.</p>}
+      {!listLoading && orders.length === 0 && <p className="muted">No matching orders.</p>}
       <div className="manager-order-list">
         {orders.map((order) => {
           const payment = order.payment
@@ -555,14 +600,18 @@ export default function ManagerOrdersPage() {
                     Mark ready
                   </button>
                 )}
-                {order.status === 'ready' && order.order_channel === 'online'
-                  && (!currentDelivery || currentDelivery.outcome !== null) && (
+                {order.order_channel === 'online'
+                  && ((order.status === 'ready'
+                    && (!currentDelivery || currentDelivery.outcome !== null))
+                    || (order.status === 'delivery_failed'
+                      && attempts.length === 1
+                      && currentDelivery?.outcome === 'failed')) && (
                     <button
                       className="button ghost small"
                       onClick={() => startAction(order.id, 'assign-delivery')}
                       type="button"
                     >
-                      Assign contractor
+                      {order.status === 'delivery_failed' ? 'Authorize redelivery & assign contractor' : 'Assign contractor'}
                     </button>
                 )}
                 {order.status === 'out_for_delivery' && payment?.status === 'paid'

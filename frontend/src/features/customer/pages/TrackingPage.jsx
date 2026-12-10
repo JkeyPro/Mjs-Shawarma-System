@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Bell } from 'lucide-react'
 import { api } from '../../../api/client.js'
 import { useAuth } from '../../../auth/useAuth.js'
 
@@ -24,33 +25,60 @@ export default function TrackingPage({ onNavigate }) {
   const { user, loading } = useAuth()
   const [orders, setOrders] = useState([])
   const [notifications, setNotifications] = useState([])
+  const [orderPage, setOrderPage] = useState(1)
+  const [notificationPage, setNotificationPage] = useState(1)
+  const [orderPagination, setOrderPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
+  const [notificationPagination, setNotificationPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [gcashDrafts, setGcashDrafts] = useState({})
   const [submittingGcashFor, setSubmittingGcashFor] = useState(null)
   const [error, setError] = useState('')
 
   const loadData = useCallback(async () => {
     const [orderResponse, notificationResponse] = await Promise.all([
-      api.get('/orders'),
-      api.get('/notifications'),
+      api.get('/orders', { params: { page: orderPage } }),
+      api.get('/notifications', { params: { page: notificationPage } }),
     ])
     setOrders(orderResponse.data.orders.data)
     setNotifications(notificationResponse.data.notifications.data)
-  }, [])
+    setOrderPagination({
+      current_page: orderResponse.data.orders.current_page,
+      last_page: orderResponse.data.orders.last_page,
+      total: orderResponse.data.orders.total,
+    })
+    setNotificationPagination({
+      current_page: notificationResponse.data.notifications.current_page,
+      last_page: notificationResponse.data.notifications.last_page,
+      total: notificationResponse.data.notifications.total,
+    })
+  }, [orderPage, notificationPage])
 
   useEffect(() => {
     if (!user?.customer_profile) return
     let active = true
-    Promise.all([api.get('/orders'), api.get('/notifications')])
+    Promise.all([
+      api.get('/orders', { params: { page: orderPage } }),
+      api.get('/notifications', { params: { page: notificationPage } }),
+    ])
       .then(([orderResponse, notificationResponse]) => {
         if (!active) return
         setOrders(orderResponse.data.orders.data)
         setNotifications(notificationResponse.data.notifications.data)
+        setOrderPagination({
+          current_page: orderResponse.data.orders.current_page,
+          last_page: orderResponse.data.orders.last_page,
+          total: orderResponse.data.orders.total,
+        })
+        setNotificationPagination({
+          current_page: notificationResponse.data.notifications.current_page,
+          last_page: notificationResponse.data.notifications.last_page,
+          total: notificationResponse.data.notifications.total,
+        })
       })
       .catch((requestError) => {
         if (active) setError(requestError.response?.data?.message ?? 'Your order information could not be loaded.')
       })
     return () => { active = false }
-  }, [user])
+  }, [user, orderPage, notificationPage])
 
   const cancelOrder = async (orderId) => {
     setError('')
@@ -138,7 +166,7 @@ export default function TrackingPage({ onNavigate }) {
       {error && <p className="form-error" role="alert">{error}</p>}
       <section className="grid">
         <div className="panel panel-pad">
-          <div className="row"><h2>Order history</h2><button className="text-button" onClick={loadData} type="button">Refresh</button></div>
+          <div className="row"><h2>Order history</h2><button className="text-button" onClick={() => loadData().catch((requestError) => setError(requestError.response?.data?.message ?? 'Your order information could not be refreshed.'))} type="button">Refresh</button></div>
           {!orders.length && <p className="muted">No orders yet. Browse the menu to get started.</p>}
           <div className="order-list">
             {orders.map((order) => (
@@ -149,10 +177,10 @@ export default function TrackingPage({ onNavigate }) {
                 </div>
                 <p>{order.items.map((item) => `${item.quantity} x ${item.product_name_snapshot}`).join(', ')}</p>
                 <div className="summary-row"><span>Payment</span><strong>{String(order.payment_status).replaceAll('_', ' ')}</strong></div>
-                <div className="row"><strong className="price">{peso.format(Number(order.final_total_snapshot))}</strong><span>{order.payment?.method?.toUpperCase()}</span></div>
-                {order.statusHistory?.length > 0 && (
+                 <div className="row"><strong className="price">{peso.format(Number(order.final_total_snapshot))}</strong><span>{paymentMethodLabel(order.payment?.method)}</span></div>
+                {order.status_history?.length > 0 && (
                   <ol className="status-history">
-                    {order.statusHistory.map((entry) => (
+                    {order.status_history.map((entry) => (
                       <li key={entry.id}><span>{statusLabels[entry.to_status] ?? entry.to_status}</span><small>{new Date(entry.occurred_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}</small></li>
                     ))}
                   </ol>
@@ -207,9 +235,16 @@ export default function TrackingPage({ onNavigate }) {
               </article>
             ))}
           </div>
+          {orderPagination.total > 0 && (
+            <div className="row" aria-label="Order history pages">
+              <span className="small-text muted">Page {orderPagination.current_page} of {orderPagination.last_page} · {orderPagination.total} orders</span>
+              <button className="button ghost small" disabled={orderPage <= 1} onClick={() => { setError(''); setOrderPage((current) => current - 1) }} type="button">Previous</button>
+              <button className="button ghost small" disabled={orderPage >= orderPagination.last_page} onClick={() => { setError(''); setOrderPage((current) => current + 1) }} type="button">Next</button>
+            </div>
+          )}
         </div>
         <aside className="panel panel-pad">
-          <div className="row"><h2>Notifications</h2><button className="text-button" disabled={!notifications.some((item) => !item.read_at)} onClick={markAllRead} type="button">Mark all read</button></div>
+          <div className="row"><h2 className="icon-heading"><Bell aria-hidden="true" size={22} strokeWidth={1.9} />Notifications</h2><button className="text-button" disabled={!notifications.some((item) => !item.read_at)} onClick={markAllRead} type="button">Mark all read</button></div>
           {!notifications.length && <p className="muted">Order and payment updates will appear here.</p>}
           <div className="notification-list">
             {notifications.map((notification) => (
@@ -221,8 +256,21 @@ export default function TrackingPage({ onNavigate }) {
               </article>
             ))}
           </div>
+          {notificationPagination.total > 0 && (
+            <div className="row" aria-label="Notification pages">
+              <span className="small-text muted">Page {notificationPagination.current_page} of {notificationPagination.last_page} · {notificationPagination.total} notifications</span>
+              <button className="button ghost small" disabled={notificationPage <= 1} onClick={() => { setError(''); setNotificationPage((current) => current - 1) }} type="button">Previous</button>
+              <button className="button ghost small" disabled={notificationPage >= notificationPagination.last_page} onClick={() => { setError(''); setNotificationPage((current) => current + 1) }} type="button">Next</button>
+            </div>
+          )}
         </aside>
       </section>
     </main>
   )
+}
+
+function paymentMethodLabel(method) {
+  if (method === 'cod') return 'Cash on delivery'
+  if (method === 'gcash') return 'GCash'
+  return method ? String(method).toUpperCase() : 'Payment method unavailable'
 }

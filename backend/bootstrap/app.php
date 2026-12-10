@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnforceAccountSessionPolicy;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -13,7 +14,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->statefulApi();
+        // API clients must receive JSON 401 responses. There is no named web
+        // login route in this SPA, so Laravel must not try to redirect guests.
+        $middleware->redirectGuestsTo(fn (Request $request): ?string => null);
+        $middleware->alias([
+            'account.session' => EnforceAccountSessionPolicy::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

@@ -1,13 +1,15 @@
-import AccountPage from './pages/AccountPage.jsx'
-import CartPage from './pages/CartPage.jsx'
-import HomePage from './pages/HomePage.jsx'
-import MenuPage from './pages/MenuPage.jsx'
-import TrackingPage from './pages/TrackingPage.jsx'
-import CheckoutPage from './pages/CheckoutPage.jsx'
-import AuthPage from './pages/AuthPage.jsx'
-import ProductPage from './pages/ProductPage.jsx'
+import { lazy, Suspense } from 'react'
 import { workspaceNames } from '../../app/workspaceConfig.js'
 import CustomerLayout from '../../layouts/CustomerLayout.jsx'
+
+const AccountPage = lazy(() => import('./pages/AccountPage.jsx'))
+const CartPage = lazy(() => import('./pages/CartPage.jsx'))
+const HomePage = lazy(() => import('./pages/HomePage.jsx'))
+const MenuPage = lazy(() => import('./pages/MenuPage.jsx'))
+const TrackingPage = lazy(() => import('./pages/TrackingPage.jsx'))
+const CheckoutPage = lazy(() => import('./pages/CheckoutPage.jsx'))
+const AuthPage = lazy(() => import('./pages/AuthPage.jsx'))
+const ProductPage = lazy(() => import('./pages/ProductPage.jsx'))
 
 const customerNavigation = [
   { id: 'home', label: 'Home' },
@@ -26,7 +28,9 @@ export function Storefront({ activePage, onNavigate, onWorkspaceChange, getPath,
       onWorkspaceChange={onWorkspaceChange}
       workspaces={workspaceNames}
     >
-      <StorefrontContent activePage={activePage} onNavigate={onNavigate} productId={productId} />
+      <Suspense fallback={<main className="page" aria-busy="true"><p className="muted" role="status">Loading page…</p></main>}>
+        <StorefrontContent activePage={activePage} onNavigate={onNavigate} productId={productId} />
+      </Suspense>
     </CustomerLayout>
   )
 }

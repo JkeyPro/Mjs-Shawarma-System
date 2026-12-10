@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client.js'
 import { apiErrorMessage, localDateTime, peso } from '../pos/posHelpers.js'
+import useDebouncedValue from '../../../hooks/useDebouncedValue.js'
 
 const statuses = ['requested', 'approved', 'rejected', 'processing', 'refunded', 'failed']
 
@@ -8,6 +9,7 @@ export default function ManagerRefundsPage() {
   const [refunds, setRefunds] = useState([])
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 300)
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [action, setAction] = useState(null)
@@ -15,32 +17,47 @@ export default function ManagerRefundsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const refundsController = useRef(null)
 
   const loadRefunds = useCallback(async () => {
     const params = {}
     if (status) params.status = status
-    if (search.trim()) params.search = search.trim()
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
     params.page = page
     params.per_page = 25
-    const { data } = await api.get('/manager/refunds', { params })
-    setRefunds(data.refunds.data)
-    setPagination({
-      current_page: data.refunds.current_page,
-      last_page: data.refunds.last_page,
-      total: data.refunds.total,
-    })
-  }, [page, search, status])
+    const controller = new AbortController()
+    refundsController.current?.abort()
+    refundsController.current = controller
+    try {
+      const { data } = await api.get('/manager/refunds', { params, signal: controller.signal })
+      if (controller.signal.aborted || refundsController.current !== controller) return
+      setRefunds(data.refunds.data)
+      setPagination({
+        current_page: data.refunds.current_page,
+        last_page: data.refunds.last_page,
+        total: data.refunds.total,
+      })
+    } finally {
+      if (refundsController.current === controller) {
+        refundsController.current = null
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+  }, [debouncedSearch, page, status])
 
   useEffect(() => {
     let active = true
     const params = {}
     if (status) params.status = status
-    if (search.trim()) params.search = search.trim()
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
     params.page = page
     params.per_page = 25
-    api.get('/manager/refunds', { params })
+    const controller = new AbortController()
+    refundsController.current?.abort()
+    refundsController.current = controller
+    api.get('/manager/refunds', { params, signal: controller.signal })
       .then(({ data }) => {
-        if (!active) return
+        if (!active || controller.signal.aborted || refundsController.current !== controller) return
         setRefunds(data.refunds.data)
         setPagination({
           current_page: data.refunds.current_page,
@@ -49,16 +66,25 @@ export default function ManagerRefundsPage() {
         })
       })
       .catch((requestError) => {
-        if (active) setError(apiErrorMessage(requestError, 'Refunds could not be loaded.'))
+        if (active && !controller.signal.aborted) {
+          setError(apiErrorMessage(requestError, 'Refunds could not be loaded.'))
+        }
       })
       .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => { active = false }
-  }, [page, status, search])
+        if (refundsController.current === controller) {
+          refundsController.current = null
+          if (!controller.signal.aborted) setLoading(false)
+        }
+    })
+    return () => {
+      active = false
+      refundsController.current?.abort()
+    }
+  }, [debouncedSearch, page, status])
 
   const refresh = async () => {
     setError('')
+    setLoading(true)
     try {
       await loadRefunds()
     } catch (requestError) {
@@ -67,9 +93,16 @@ export default function ManagerRefundsPage() {
   }
 
   const updateFilter = (setter, value) => {
+    refundsController.current?.abort()
+    setError('')
     setLoading(true)
     setPage(1)
     setter(value)
+    if (setter === setSearch && value === debouncedSearch && page === 1) {
+      loadRefunds().catch((requestError) => {
+        setError(apiErrorMessage(requestError, 'Refunds could not be loaded.'))
+      })
+    }
   }
 
   const updateValue = (name, value) => {
@@ -96,6 +129,7 @@ export default function ManagerRefundsPage() {
         await api.post(`/manager/refunds/${refund.id}/fail`, { failure_reason: values.reason })
       }
       setAction(null)
+      setLoading(true)
       await loadRefunds()
       setSuccess('Refund status updated.')
     } catch (requestError) {
@@ -149,10 +183,7 @@ export default function ManagerRefundsPage() {
     )
   }
 
-  if (loading) {
-    return <section className="panel panel-pad"><p role="status">Loading refunds…</p></section>
-  }
-
+  const listLoading = loading || search !== debouncedSearch
   return (
     <section className="panel panel-pad">
       <div className="row manager-page-head">
@@ -180,9 +211,14 @@ export default function ManagerRefundsPage() {
           </select>
         </label>
       </div>
+      {listLoading && (
+        <p className="small-text muted" role="status">
+          {refunds.length ? 'Updating refunds…' : 'Loading refunds…'}
+        </p>
+      )}
       {error && <p className="form-error" role="alert">{error}</p>}
       {success && <p className="form-success" role="status">{success}</p>}
-      {!refunds.length && <p className="muted">No matching refunds.</p>}
+      {!listLoading && !refunds.length && <p className="muted">No matching refunds.</p>}
       <div className="manager-order-list">
         {refunds.map((refund) => (
           <article className="manager-order-card" key={refund.id}>
@@ -242,7 +278,7 @@ export default function ManagerRefundsPage() {
           </span>
           <button
             className="button ghost small"
-            disabled={loading || pagination.current_page <= 1}
+            disabled={listLoading || pagination.current_page <= 1}
             onClick={() => {
               setLoading(true)
               setPage((current) => current - 1)
@@ -253,7 +289,7 @@ export default function ManagerRefundsPage() {
           </button>
           <button
             className="button ghost small"
-            disabled={loading || pagination.current_page >= pagination.last_page}
+            disabled={listLoading || pagination.current_page >= pagination.last_page}
             onClick={() => {
               setLoading(true)
               setPage((current) => current + 1)

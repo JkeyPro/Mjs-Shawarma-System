@@ -10,5 +10,10 @@
   --line: #eee5db;
   --white: #fff;
   --green: #17834e;
-  --shadow: 0 8px 26px rgb(52 32 19 / 5%);
+  --shadow: 0 10px 30px rgb(52 32 19 / 6%);
+  --shadow-raised: 0 18px 42px rgb(52 32 19 / 12%);
+  --line-strong: #e4d8ca;
+  --ease-out: cubic-bezier(.2, .75, .25, 1);
+  --motion-fast: 160ms;
+  --motion-standard: 260ms;
 }

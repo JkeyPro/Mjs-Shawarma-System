@@ -24,7 +24,8 @@ export default function ManagerSettingsPage() {
 
   useEffect(() => {
     let active = true
-    api.get('/manager/settings')
+    const controller = new AbortController()
+    api.get('/manager/settings', { signal: controller.signal })
       .then(({ data }) => {
         if (active) setSettings({ ...initialSettings, ...data })
       })
@@ -34,7 +35,10 @@ export default function ManagerSettingsPage() {
       .finally(() => {
         if (active) setLoading(false)
       })
-    return () => { active = false }
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
 
   const save = async (event, endpoint, payload, confirmation) => {
@@ -62,7 +66,7 @@ export default function ManagerSettingsPage() {
       <section className="panel panel-pad">
         <h2>Checkout minimum order</h2>
         <p className="small-text muted">
-          Applies to the food subtotal after product discounts. Delivery fees are not included.
+          Applies to the food subtotal before delivery fees.
         </p>
         <form
           className="manager-form"

@@ -1,0 +1,203 @@
+.manager-product-guide {
+  display: grid;
+  gap: 16px;
+  border-color: rgb(237 8 8 / 20%);
+  background: linear-gradient(135deg, rgb(255 248 246), var(--white));
+}
+
+.manager-product-guide h2 {
+  margin: 0;
+}
+
+.manager-product-guide p {
+  margin: 6px 0 0;
+}
+
+.manager-product-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.manager-product-steps li {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+}
+
+.manager-product-steps li strong {
+  color: var(--red);
+}
+
+.manager-product-steps li span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.manager-product-layout,
+.manager-product-setup-grid,
+.manager-product-list {
+  display: grid;
+  gap: 16px;
+}
+
+.manager-product-setup-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.manager-product-heading,
+.manager-product-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.manager-product-heading h2,
+.manager-product-card h3 {
+  margin: 0;
+}
+
+.manager-product-heading p {
+  margin: 6px 0 0;
+}
+
+.manager-product-recipe {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.manager-product-recipe legend {
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.manager-product-recipe-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 0.6fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.manager-product-image-fields {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.manager-product-image-fields > label:first-child {
+  flex: 1 1 280px;
+}
+
+.manager-product-remove-image,
+.manager-product-toggle {
+  display: flex !important;
+  align-items: center;
+  gap: 8px !important;
+}
+
+.manager-product-preview,
+.manager-product-thumbnail {
+  width: 88px;
+  height: 72px;
+  border-radius: 9px;
+  object-fit: cover;
+  background: var(--cream);
+}
+
+.manager-product-preview {
+  width: 120px;
+  height: 96px;
+}
+
+.manager-product-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.manager-product-toggle input,
+.manager-product-remove-image input {
+  accent-color: var(--red);
+}
+
+.manager-product-master-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding-left: 18px;
+  color: var(--ink);
+}
+
+.manager-product-master-list span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.manager-product-card {
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+}
+
+.manager-product-card-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.manager-product-card-copy p {
+  overflow-wrap: anywhere;
+}
+
+.manager-product-thumbnail {
+  flex: 0 0 auto;
+}
+
+.manager-product-no-image {
+  display: grid;
+  place-items: center;
+  color: var(--red);
+  font-weight: 800;
+}
+
+@media (max-width: 640px) {
+  .manager-product-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .manager-product-recipe-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manager-product-heading,
+  .manager-product-card .manager-product-heading {
+    align-items: flex-start;
+  }
+
+  .manager-product-card {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .manager-product-thumbnail {
+    width: 64px;
+    height: 64px;
+  }
+}
