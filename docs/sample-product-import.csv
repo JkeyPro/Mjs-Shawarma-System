@@ -1,0 +1,16 @@
+sku,name,description,base_price,category,ingredient_codes,is_active,is_available
+MJ-SHAW-001,Chicken Shawarma,Classic chicken shawarma wrap with garlic sauce,120.00,Shawarma,CHICKEN;PITA;GARLIC-SAUCE,true,true
+MJ-SHAW-002,Beef Shawarma,Seasoned beef shawarma wrap with garlic sauce,140.00,Shawarma,BEEF;PITA;GARLIC-SAUCE,true,true
+MJ-SHAW-003,Mixed Shawarma,Chicken and beef shawarma wrap with fresh vegetables,150.00,Shawarma,CHICKEN;BEEF;PITA;GARLIC-SAUCE,true,true
+MJ-SHAW-004,Cheese Shawarma,Chicken shawarma wrap with melted cheese,135.00,Shawarma,CHICKEN;PITA;CHEESE;GARLIC-SAUCE,true,true
+MJ-SHAW-005,Spicy Chicken Shawarma,Spicy chicken shawarma wrap with chili sauce,125.00,Shawarma,CHICKEN;PITA;CHILI-SAUCE;GARLIC-SAUCE,true,true
+MJ-SIDE-001,French Fries,Crispy seasoned french fries,80.00,Sides,POTATO;FRYING-OIL;SALT,true,true
+MJ-SIDE-002,Cheese Fries,Crispy fries topped with melted cheese,105.00,Sides,POTATO;FRYING-OIL;CHEESE;SALT,true,true
+MJ-SIDE-003,Loaded Fries,Fries topped with chicken shawarma and garlic sauce,150.00,Sides,POTATO;FRYING-OIL;CHICKEN;GARLIC-SAUCE,true,true
+MJ-SIDE-004,Chicken Wings,Juicy fried chicken wings with house seasoning,180.00,Sides,CHICKEN-WINGS;FRYING-OIL;SEASONING,true,true
+MJ-DRNK-001,Bottled Water,Chilled bottled drinking water,25.00,Drinks,BOTTLED-WATER,true,true
+MJ-DRNK-002,Soft Drink,Chilled regular soft drink,45.00,Drinks,SOFT-DRINK,true,true
+MJ-DRNK-003,Iced Tea,Freshly prepared iced tea,55.00,Drinks,TEA;SUGAR;ICE,true,true
+MJ-DRNK-004,Lemonade,Refreshing house lemonade,65.00,Drinks,LEMON;SUGAR;ICE;WATER,true,true
+MJ-COMB-001,Chicken Shawarma Combo,Chicken shawarma with fries and a soft drink,220.00,Combos,CHICKEN;PITA;GARLIC-SAUCE;POTATO;FRYING-OIL;SOFT-DRINK,true,true
+MJ-COMB-002,Beef Shawarma Combo,Beef shawarma with fries and a bottled water,245.00,Combos,BEEF;PITA;GARLIC-SAUCE;POTATO;FRYING-OIL;BOTTLED-WATER,true,true
