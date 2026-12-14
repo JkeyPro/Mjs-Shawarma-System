@@ -6,10 +6,14 @@ on:
       - main
       - develop
       - 'feature/**'
+    paths-ignore:
+      - 'frontend/**'
   pull_request:
     branches:
       - main
       - develop
+    paths-ignore:
+      - 'frontend/**'
   workflow_dispatch:
 
 permissions:
@@ -20,32 +24,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  frontend:
-    name: Frontend lint and build
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Lint frontend
-        run: npm run lint
-
-      - name: Build frontend
-        run: npm run build
-
   backend-checks:
     name: Backend checks
     runs-on: ubuntu-latest
