@@ -117,6 +117,7 @@ jobs:
       SHAWARMA_APP_PASSWORD: ci-app-password
       SHAWARMA_MIGRATOR_PASSWORD: ci-migrator-password
       SHAWARMA_TEST_PASSWORD: ci-test-password
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -141,9 +142,13 @@ jobs:
       - name: Run guarded PostgreSQL test suite
         run: >-
           docker compose --profile test run --build --rm
-          -e APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          -e APP_KEY
           -e APP_ENV=testing
           backend-test
+          sh -lc
+          'php -d auto_prepend_file=/var/www/html/tests/Support/require_pgsql_test_database.php
+          artisan migrate --force --no-interaction
+          && ./vendor/bin/phpunit --configuration=phpunit.pgsql.xml'
 
       - name: Show database service logs on failure
         if: failure()
