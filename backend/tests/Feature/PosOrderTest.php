@@ -9,7 +9,7 @@ use App\Models\User;
 use App\Services\OrderLifecycleService;
 use App\Services\PosOrderService;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +22,7 @@ require_once __DIR__.'/../Support/require_pgsql_test_database.php';
 
 final class PosOrderTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseMigrations;
 
     protected function tearDown(): void
     {
