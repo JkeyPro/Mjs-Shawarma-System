@@ -144,47 +144,61 @@ class PosOrderService
             ? null
             : $employee->activeLocationAssignments()->pluck('location_id');
         $today = Carbon::now('Asia/Manila')->startOfDay();
-        $from = $today->copy()->subDays(6);
+        $tomorrow = $today->copy()->addDay();
 
         $orders = Order::query()
-            ->where('submitted_at', '>=', $from->copy()->setTimezone('UTC'))
+            ->where('submitted_at', '>=', $today->copy()->setTimezone('UTC'))
+            ->where('submitted_at', '<', $tomorrow->copy()->setTimezone('UTC'))
             ->when($locationIds !== null, fn ($query) => $query
                 ->whereIn('assigned_location_id', $locationIds)
                 ->whereHas('statusHistory', fn ($history) => $history
                     ->where('actor_employee_id', $employee->id)
                     ->where('reason', 'POS order submitted')))
-            ->get(['status', 'submitted_at']);
+            ->get(['status', 'payment_status', 'submitted_at', 'completed_at', 'final_total_snapshot']);
 
-        $days = collect(range(0, 6))->mapWithKeys(function (int $offset) use ($from): array {
-            $date = $from->copy()->addDays($offset)->toDateString();
+        $currentHour = Carbon::now('Asia/Manila')->hour;
+        $hours = collect(range(0, $currentHour))->mapWithKeys(function (int $hour) use ($today): array {
+            $date = $today->copy()->addHours($hour)->toDateString();
+            $key = $today->copy()->addHours($hour)->format('Y-m-d H:00');
 
-            return [$date => [
+            return [$key => [
                 'date' => $date,
-                'label' => $from->copy()->addDays($offset)->format('M j'),
-                'total' => 0,
-                'completed' => 0,
+                'hour' => $hour,
+                'label' => $today->copy()->addHours($hour)->format('g A'),
+                'sales_php' => '0.00',
+                'orders' => 0,
             ]];
         });
 
-        foreach ($orders as $order) {
-            $date = Carbon::parse($order->submitted_at)->setTimezone('Asia/Manila')->toDateString();
-            if (! $days->has($date)) {
+        $salesOrders = $orders->filter(fn (Order $order): bool =>
+            $order->status === 'completed' && $order->payment_status === 'paid' && $order->completed_at !== null
+        );
+
+        foreach ($salesOrders as $order) {
+            $completedAt = Carbon::parse($order->completed_at)->setTimezone('Asia/Manila');
+            $key = $completedAt->format('Y-m-d H:00');
+            if (! $hours->has($key)) {
                 continue;
             }
 
-            $day = $days->get($date);
-            $day['total']++;
-            if ($order->status === 'completed') {
-                $day['completed']++;
-            }
-            $days->put($date, $day);
+            $hour = $hours->get($key);
+            $hour['sales_php'] = number_format((float) $hour['sales_php'] + (float) $order->final_total_snapshot, 2, '.', '');
+            $hour['orders']++;
+            $hours->put($key, $hour);
         }
+
+        $totalSales = $salesOrders->sum(fn (Order $order): float => (float) $order->final_total_snapshot);
+        $salesOrderCount = $salesOrders->count();
 
         return [
             'total_orders' => $orders->count(),
-            'completed_orders' => $orders->where('status', 'completed')->count(),
+            'completed_orders' => $salesOrderCount,
             'active_orders' => $orders->whereNotIn('status', ['completed', 'cancelled', 'expired'])->count(),
-            'series' => $days->values()->all(),
+            'date' => $today->toDateString(),
+            'timezone' => 'Asia/Manila',
+            'total_sales_php' => number_format($totalSales, 2, '.', ''),
+            'average_order_php' => number_format($salesOrderCount > 0 ? $totalSales / $salesOrderCount : 0, 2, '.', ''),
+            'series' => $hours->values()->all(),
         ];
     }
 
@@ -573,7 +587,11 @@ class PosOrderService
 
         if (! $employee->hasRole('manager')) {
             $locationIds = $employee->activeLocationAssignments()->pluck('location_id');
-            $query->whereIn('assigned_location_id', $locationIds);
+            $today = Carbon::now('Asia/Manila')->startOfDay();
+            $query
+                ->whereIn('assigned_location_id', $locationIds)
+                ->where('submitted_at', '>=', $today->copy()->setTimezone('UTC'))
+                ->where('submitted_at', '<', $today->copy()->addDay()->setTimezone('UTC'));
         }
 
         return $query->paginate(30);

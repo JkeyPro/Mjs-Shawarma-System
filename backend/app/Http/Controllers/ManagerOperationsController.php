@@ -6,6 +6,7 @@ use App\Models\Employee;
 use App\Models\Order;
 use App\Models\Refund;
 use App\Services\ManagerOrderAssignmentService;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,11 +24,111 @@ class ManagerOperationsController extends Controller
     {
         $this->manager($request);
 
+        $filters = $request->validate([
+            'mobile_cart_id' => ['nullable', 'integer', 'exists:mobile_carts,id'],
+            'period' => ['nullable', Rule::in(['today', 'week', 'month', 'monthly', 'yearly', 'custom'])],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ]);
+        $mobileCartId = $filters['mobile_cart_id'] ?? null;
+        $period = $filters['period'] ?? 'today';
+        $now = CarbonImmutable::now('Asia/Manila');
+        $currentYear = (int) $now->format('Y');
+
+        [$from, $to, $grouping, $periodLabel] = match ($period) {
+            'today' => [$now->startOfDay(), $now->startOfDay()->addDay(), 'hour', 'Today'],
+            'week' => [$now->startOfWeek(), $now->startOfWeek()->addWeek(), 'day', 'This week'],
+            'month' => [$now->startOfMonth(), $now->startOfMonth()->addMonth(), 'day', 'This month'],
+            'monthly' => [
+                CarbonImmutable::createFromFormat('!Y-m-d', ($filters['month'] ?? $now->format('Y-m')).'-01', 'Asia/Manila'),
+                CarbonImmutable::createFromFormat('!Y-m-d', ($filters['month'] ?? $now->format('Y-m')).'-01', 'Asia/Manila')->addMonth(),
+                'day',
+                'Monthly',
+            ],
+            'yearly' => [
+                CarbonImmutable::create($filters['year'] ?? $currentYear, 1, 1, 0, 0, 0, 'Asia/Manila'),
+                CarbonImmutable::create(($filters['year'] ?? $currentYear) + 1, 1, 1, 0, 0, 0, 'Asia/Manila'),
+                'month',
+                'Yearly',
+            ],
+            'custom' => (function () use ($filters, $now): array {
+                $from = CarbonImmutable::parse($filters['from'] ?? $now->toDateString(), 'Asia/Manila')->startOfDay();
+                $to = CarbonImmutable::parse($filters['to'] ?? $filters['from'] ?? $now->toDateString(), 'Asia/Manila')->addDay()->startOfDay();
+                return [$from, $to, $from->diffInDays($to) > 62 ? 'month' : 'day', 'Custom range'];
+            })(),
+        };
+        $queryEnd = $period === 'today' ? min($to->getTimestamp(), $now->getTimestamp()) : $to->getTimestamp();
+        $queryEnd = CarbonImmutable::createFromTimestamp($queryEnd, 'Asia/Manila');
+        $displayTo = $period === 'today' ? $now->startOfHour()->addHour() : $to;
+        $fromUtc = $from->utc();
+        $toUtc = $queryEnd->utc();
+
+        $salesBase = fn (CarbonImmutable $startUtc, CarbonImmutable $endUtc) => DB::table('orders')
+            ->join('payments', 'payments.order_id', '=', 'orders.id')
+            ->where('orders.status', 'completed')
+            ->where('orders.payment_status', 'paid')
+            ->where('payments.status', 'paid')
+            ->where('orders.completed_at', '>=', $startUtc)
+            ->where('orders.completed_at', '<', $endUtc)
+            ->when($mobileCartId !== null, fn ($query) => $query->where('orders.assigned_mobile_cart_id', $mobileCartId));
+
         $orderCounts = Order::query()
+            ->when($mobileCartId !== null, fn (Builder $query) => $query->where('assigned_mobile_cart_id', $mobileCartId))
             ->selectRaw("COUNT(*) FILTER (WHERE payment_status = 'pending_verification') AS pending")
             ->selectRaw("COUNT(*) FILTER (WHERE status = 'delivery_failed') AS delivery")
             ->selectRaw("COUNT(*) FILTER (WHERE status = 'confirmed') AS confirmed")
             ->first();
+
+        $totalSales = (float) $salesBase($fromUtc, $toUtc)->sum('orders.final_total_snapshot');
+        $totalOrders = (int) $salesBase($fromUtc, $toUtc)->count('orders.id');
+        $previousDuration = $from->diffInSeconds($to);
+        $previousFrom = $from->subSeconds($previousDuration);
+        $previousSales = (float) $salesBase($previousFrom->utc(), $fromUtc)->sum('orders.final_total_snapshot');
+        $salesByBucket = match ($grouping) {
+            'hour' => $salesBase($fromUtc, $toUtc)
+                ->selectRaw("date_trunc('hour', orders.completed_at AT TIME ZONE 'Asia/Manila') AS sale_bucket, COUNT(*)::bigint AS order_count, SUM(orders.final_total_snapshot)::text AS total_sales_php")
+                ->groupByRaw("date_trunc('hour', orders.completed_at AT TIME ZONE 'Asia/Manila')")
+                ->orderBy('sale_bucket')->get(),
+            'day' => $salesBase($fromUtc, $toUtc)
+                ->selectRaw("DATE(orders.completed_at AT TIME ZONE 'Asia/Manila') AS sale_bucket, COUNT(*)::bigint AS order_count, SUM(orders.final_total_snapshot)::text AS total_sales_php")
+                ->groupByRaw("DATE(orders.completed_at AT TIME ZONE 'Asia/Manila')")
+                ->orderBy('sale_bucket')->get(),
+            default => $salesBase($fromUtc, $toUtc)
+                ->selectRaw("date_trunc('month', orders.completed_at AT TIME ZONE 'Asia/Manila')::date AS sale_bucket, COUNT(*)::bigint AS order_count, SUM(orders.final_total_snapshot)::text AS total_sales_php")
+                ->groupByRaw("date_trunc('month', orders.completed_at AT TIME ZONE 'Asia/Manila')::date")
+                ->orderBy('sale_bucket')->get(),
+        };
+
+        $bucketValues = collect($salesByBucket)->keyBy(fn (object $row): string => (string) $row->sale_bucket);
+        $salesByPeriod = collect();
+        $cursor = $from;
+        while ($cursor < $displayTo) {
+            $key = match ($grouping) {
+                'hour' => $cursor->format('Y-m-d H:00:00'),
+                'day' => $cursor->toDateString(),
+                default => $cursor->format('Y-m-01'),
+            };
+            $row = $bucketValues->get($key);
+            $salesByPeriod->push([
+                'bucket' => $key,
+                'label' => match ($grouping) {
+                    'hour' => $cursor->format('g A'),
+                    'day' => $cursor->format('M j'),
+                    default => $cursor->format('M Y'),
+                },
+                'total_sales_php' => (string) ($row->total_sales_php ?? '0.00'),
+                'order_count' => (int) ($row->order_count ?? 0),
+            ]);
+            $cursor = match ($grouping) {
+                'hour' => $cursor->addHour(),
+                'day' => $cursor->addDay(),
+                default => $cursor->addMonth(),
+            };
+        }
+        $highest = $salesByPeriod->sortByDesc(fn (array $row): float => (float) $row['total_sales_php'])->first();
+        $growth = $previousSales > 0 ? (($totalSales - $previousSales) / $previousSales) * 100 : null;
 
         return response()->json([
             'counts' => [
@@ -35,6 +136,22 @@ class ManagerOperationsController extends Controller
                 'delivery' => (int) $orderCounts->delivery,
                 'confirmed' => (int) $orderCounts->confirmed,
                 'refunds' => (int) Refund::query()->where('status', 'requested')->count(),
+            ],
+            'summary' => [
+                'total_orders' => (int) $totalOrders,
+                'total_sales_php' => number_format($totalSales, 2, '.', ''),
+                'average_order_php' => number_format($totalOrders > 0 ? $totalSales / $totalOrders : 0, 2, '.', ''),
+                'highest_sales_bucket' => $highest['bucket'] ?? null,
+                'highest_sales_php' => $highest['total_sales_php'] ?? '0.00',
+                'previous_total_sales_php' => number_format($previousSales, 2, '.', ''),
+                'revenue_growth_percent' => $growth === null ? null : number_format($growth, 2, '.', ''),
+                'selected_mobile_cart_id' => $mobileCartId,
+                'period' => $period,
+                'period_label' => $periodLabel,
+                'from' => $from->toDateString(),
+                'to' => $to->subDay()->toDateString(),
+                'grouping' => $grouping,
+                'sales_by_period' => $salesByPeriod->values()->all(),
             ],
         ]);
     }
@@ -65,6 +182,8 @@ class ManagerOperationsController extends Controller
                 'partially_refunded',
             ])],
             'search' => ['nullable', 'string', 'max:128'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
@@ -95,6 +214,16 @@ class ManagerOperationsController extends Controller
                 isset($filters['payment_status']),
                 fn (Builder $query) => $query->where('payment_status', $filters['payment_status']),
             )
+            ->when(isset($filters['from']), fn (Builder $query) => $query->where(
+                'submitted_at',
+                '>=',
+                CarbonImmutable::parse($filters['from'], 'Asia/Manila')->startOfDay()->utc(),
+            ))
+            ->when(isset($filters['to']), fn (Builder $query) => $query->where(
+                'submitted_at',
+                '<',
+                CarbonImmutable::parse($filters['to'], 'Asia/Manila')->addDay()->startOfDay()->utc(),
+            ))
             ->when(isset($filters['search']), function (Builder $query) use ($filters): void {
                 $search = trim($filters['search']);
                 $query->where(function (Builder $nested) use ($search): void {

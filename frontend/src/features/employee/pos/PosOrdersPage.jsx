@@ -182,6 +182,12 @@ function ReceiptModal({ order, onClose }) {
           <div className="receipt-divider" />
           <div className="receipt-total-row"><span>Subtotal</span><span>{peso.format(subtotal)}</span></div>
           <div className="receipt-total-row receipt-grand-total"><strong>TOTAL</strong><strong>{peso.format(total)}</strong></div>
+          {order.payment?.method === 'cash' && order.payment.cash_received != null && (
+            <>
+              <div className="receipt-total-row"><span>Cash received</span><span>{peso.format(Number(order.payment.cash_received))}</span></div>
+              <div className="receipt-total-row receipt-change-row"><strong>Change</strong><strong>{peso.format(Number(order.payment.change_amount ?? 0))}</strong></div>
+            </>
+          )}
           <p className="receipt-thanks"><strong>Thank you for choosing MJ's!</strong><br /><span>Always Best. See you again soon.</span></p>
         </div>
       </section>

@@ -106,6 +106,7 @@ export default function ManagerDeploymentsPage() {
 
   const availableCarts = records.mobile_carts.filter((cart) => cart.status === 'in_service')
   const availableLocations = records.locations.filter((location) => location.status === 'active')
+  const canPlanDeployment = availableCarts.length > 0 && availableLocations.length > 0
 
   return (
     <div className="manager-forms">
@@ -209,6 +210,9 @@ export default function ManagerDeploymentsPage() {
 
       <section className="panel panel-pad">
         <h2>{form.id ? (form.status === 'active' ? 'Extend active deployment' : 'Edit planned deployment') : 'Plan deployment'}</h2>
+        {!form.id && !loading && availableCarts.length === 0 && (
+          <p className="form-error" role="alert">Create an in-service mobile cart first. A deployment cannot be planned without a cart.</p>
+        )}
         <form className="manager-form" onSubmit={save}>
           <div className="manager-form-grid">
             {!form.id && <>
@@ -240,7 +244,7 @@ export default function ManagerDeploymentsPage() {
           </div>
           {form.status === 'active' && <p className="small-text muted">The deployment start is fixed; the new end must extend the current schedule.</p>}
           <div className="manager-action-buttons">
-            <button className="button" disabled={busy} type="submit">{busy ? 'Saving…' : form.id ? 'Save schedule' : 'Create deployment'}</button>
+            <button className="button" disabled={busy || (!form.id && !canPlanDeployment)} type="submit">{busy ? 'Saving…' : form.id ? 'Save schedule' : 'Create deployment'}</button>
             {form.id && <button className="button ghost" onClick={() => setForm({ ...form, id: null, status: 'planned' })} type="button">Cancel edit</button>}
           </div>
         </form>

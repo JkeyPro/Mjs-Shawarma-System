@@ -18,14 +18,18 @@ export default function CashierDashboardPage() {
   }, [])
 
   const series = dashboard?.series ?? []
-  const maxValue = Math.max(1, ...series.flatMap((day) => [day.total, day.completed]))
+  const maxValue = Math.max(1, ...series.map((hour) => Number(hour.sales_php) || 0))
   const points = series.map((day, index) => ({
     x: series.length === 1 ? 50 : 8 + (index * 84) / (series.length - 1),
-    totalY: 92 - (day.total / maxValue) * 76,
-    completedY: 92 - (day.completed / maxValue) * 76,
+    y: 92 - ((Number(day.sales_php) || 0) / maxValue) * 76,
+    hour: day.hour,
+    day,
   }))
-  const totalLine = points.map(({ x, totalY }) => `${x},${totalY}`).join(' ')
-  const completedLine = points.map(({ x, completedY }) => `${x},${completedY}`).join(' ')
+  const line = points.map(({ x, y }) => `${x},${y}`).join(' ')
+  const area = points.length ? `8,92 ${line} ${points.at(-1).x},92` : ''
+  const peak = Math.max(...series.map((hour) => Number(hour.sales_php) || 0), 0)
+  const currentHour = series.length ? series.at(-1).hour : -1
+  const formatPeso = (value) => `₱${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
   if (!dashboard && !error) return <section className="panel panel-pad"><p role="status">Loading cashier dashboard...</p></section>
 
@@ -33,32 +37,34 @@ export default function CashierDashboardPage() {
     <div className="cashier-dashboard">
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dashboard-stats">
-        <StatCard label="Total orders" value={dashboard?.total_orders ?? 0} />
-        <StatCard label="Completed orders" value={dashboard?.completed_orders ?? 0} />
-        <StatCard label="Active orders" value={dashboard?.active_orders ?? 0} />
+        <StatCard label="Today&apos;s sales" value={formatPeso(dashboard?.total_sales_php)} suffix="Sales revenue today" />
+        <StatCard label="Orders" value={dashboard?.completed_orders ?? 0} suffix="Completed paid orders" />
+        <StatCard label="Average order" value={formatPeso(dashboard?.average_order_php)} suffix="Today&apos;s average" />
       </div>
       <section className="panel panel-pad cashier-chart-card">
         <div className="row pos-panel-heading">
-          <div><h2>Order activity</h2><p className="small-text muted">Last 7 days</p></div>
-          <div className="chart-legend"><span><i className="chart-dot total" />Total</span><span><i className="chart-dot completed" />Completed</span></div>
+          <div><h2>Today&apos;s Sales Trend</h2><p className="small-text muted">12:00 AM to now · resets at midnight (Asia/Manila)</p></div>
+          <span className="cashier-live-badge">Live data</span>
         </div>
         <div className="cashier-line-chart">
-          <svg aria-label="Order activity line graph for the last seven days" role="img" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <svg aria-label="Today’s hourly sales trend" role="img" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <defs><linearGradient id="cashier-sales-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#ed0808" stopOpacity=".22" /><stop offset="100%" stopColor="#ed0808" stopOpacity=".02" /></linearGradient></defs>
             <line className="chart-grid-line" x1="8" y1="92" x2="92" y2="92" />
             <line className="chart-grid-line" x1="8" y1="54" x2="92" y2="54" />
             <line className="chart-grid-line" x1="8" y1="16" x2="92" y2="16" />
-            <polyline className="chart-line total" points={totalLine} />
-            <polyline className="chart-line completed" points={completedLine} />
+            {area && <polygon className="cashier-sales-area" fill="url(#cashier-sales-fill)" points={area} />}
+            <polyline className="chart-line cashier-sales-line" points={line} />
+            {points.map(({ x, y, hour, day }) => <g key={day.hour}><title>{`${day.label}: ${formatPeso(day.sales_php)} · ${day.orders} order${day.orders === 1 ? '' : 's'}`}</title><circle className={`cashier-sales-point${Number(day.sales_php) === peak && peak > 0 ? ' peak' : ''}${Number(hour) === Number(currentHour) ? ' current' : ''}`} cx={x} cy={y} r="2.2" /></g>)}
           </svg>
-          <div className="chart-labels">{series.map((day) => <span key={day.date}>{day.label}</span>)}</div>
+          <div className="chart-labels">{series.map((hour) => <span key={hour.hour}>{hour.label}</span>)}</div>
         </div>
-        {!series.length && <p className="muted">No order activity yet.</p>}
+        {!series.length && <p className="muted">No completed sales yet today.</p>}
       </section>
-      <p className="small-text muted">Totals show orders created by your cashier account.</p>
+      <p className="small-text muted">Sales show completed paid orders created by your cashier account.</p>
     </div>
   )
 }
 
-function StatCard({ label, value }) {
-  return <section className="panel panel-pad cashier-stat-card"><span className="small-text muted">{label}</span><strong>{Number(value).toLocaleString('en-PH')}</strong><small>Orders</small></section>
+function StatCard({ label, value, suffix }) {
+  return <section className="panel panel-pad cashier-stat-card"><span className="small-text muted">{label}</span><strong>{value}</strong><small>{suffix}</small></section>
 }

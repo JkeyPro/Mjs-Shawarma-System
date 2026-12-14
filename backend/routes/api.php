@@ -76,8 +76,12 @@ Route::middleware(['auth:sanctum', 'account.session'])->group(function (): void 
     Route::post('/manager/inventory/transfers', [ManagerInventoryController::class, 'transfer']);
     Route::post('/manager/inventory/adjustments', [ManagerInventoryController::class, 'adjustCount']);
     Route::get('/manager/products', [ManagerProductCatalogController::class, 'index']);
+    Route::get('/manager/products/export', [ManagerProductCatalogController::class, 'export']);
+    Route::post('/manager/products/import', [ManagerProductCatalogController::class, 'import']);
     Route::post('/manager/products', [ManagerProductCatalogController::class, 'store']);
     Route::put('/manager/products/{product}', [ManagerProductCatalogController::class, 'update'])
+        ->whereNumber('product');
+    Route::delete('/manager/products/{product}', [ManagerProductCatalogController::class, 'destroy'])
         ->whereNumber('product');
     Route::post('/manager/product-categories', [ManagerProductCatalogController::class, 'storeCategory']);
     Route::post('/manager/ingredients', [ManagerProductCatalogController::class, 'storeIngredient']);

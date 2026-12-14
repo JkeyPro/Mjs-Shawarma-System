@@ -3,6 +3,8 @@ import { api } from '../../../api/client.js'
 import { apiErrorMessage, localDateTime } from '../pos/posHelpers.js'
 import TagumMapPicker from './TagumMapPicker.jsx'
 
+const normalizeLocationCode = (value) => value.replace(/[\s_]+/g, '-').toUpperCase()
+
 const blankLocation = {
   id: null,
   location_code: '',
@@ -85,7 +87,7 @@ export default function ManagerLocationsPage() {
       status: locationForm.status,
       latitude: locationForm.latitude,
       longitude: locationForm.longitude,
-      coordinates_confirmed: locationForm.coordinates_confirmed ? '1' : '0',
+      coordinates_confirmed: locationForm.coordinates_confirmed,
     }
     return payload
   }
@@ -94,10 +96,6 @@ export default function ManagerLocationsPage() {
     event.preventDefault()
     if (locationForm.latitude === '' || locationForm.longitude === '') {
       setError('Click the Tagum City map to pin this location.')
-      return
-    }
-    if (!locationForm.coordinates_confirmed) {
-      setError('Confirm the selected Tagum City map pin.')
       return
     }
     const payload = locationPayload()
@@ -138,15 +136,11 @@ export default function ManagerLocationsPage() {
       setError('Assign a Tagum City map pin before saving this cart location.')
       return
     }
-    if (cartForm.id && !cartForm.coordinates_confirmed) {
-      setError('Confirm the selected Tagum City map pin for this mobile cart.')
-      return
-    }
     const payload = { name: cartForm.name, details: cartForm.details, status: cartForm.status }
     if (cartForm.latitude !== '' || cartForm.longitude !== '') {
       payload.latitude = cartForm.latitude
       payload.longitude = cartForm.longitude
-      payload.coordinates_confirmed = cartForm.coordinates_confirmed ? '1' : '0'
+      payload.coordinates_confirmed = cartForm.coordinates_confirmed
     }
     if (cartForm.id) {
       return run(
@@ -158,7 +152,7 @@ export default function ManagerLocationsPage() {
     if (cartForm.latitude !== '' || cartForm.longitude !== '') {
       newCartPayload.latitude = cartForm.latitude
       newCartPayload.longitude = cartForm.longitude
-      newCartPayload.coordinates_confirmed = cartForm.coordinates_confirmed ? '1' : '0'
+      newCartPayload.coordinates_confirmed = cartForm.coordinates_confirmed
     }
     return run(
       () => api.post('/manager/mobile-carts', newCartPayload),
@@ -235,7 +229,8 @@ export default function ManagerLocationsPage() {
             {!locationForm.id && <>
               <label>
                 Location code
-                <input className="input" maxLength={64} onChange={(event) => setLocationForm((current) => ({ ...current, location_code: event.target.value }))} required value={locationForm.location_code} />
+                <input className="input" maxLength={64} onChange={(event) => setLocationForm((current) => ({ ...current, location_code: normalizeLocationCode(event.target.value) }))} placeholder="MAIN-BRANCH" required value={locationForm.location_code} />
+                <span className="small-text muted">Use letters/numbers with hyphens, for example MAIN-BRANCH.</span>
               </label>
               <label>
                 Location type

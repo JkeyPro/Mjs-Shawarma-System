@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeftRight,
   ChartNoAxesCombined,
   CircleUserRound,
   ClipboardCheck,
@@ -35,7 +34,6 @@ const navigationIcons = {
   receipt: ReceiptText,
   'cashier-account': CircleUserRound,
   overview: LayoutDashboard,
-  refunds: ArrowLeftRight,
   locations: MapPin,
   deployments: Truck,
   inventory: Package,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../../api/client.js'
 import { apiErrorMessage, localDateTime } from '../pos/posHelpers.js'
+import './ManagerStaffPage.css'
 
 export default function ManagerStaffPage() {
   const [employees, setEmployees] = useState([])
@@ -157,7 +158,7 @@ export default function ManagerStaffPage() {
   }
 
   return (
-    <section className="panel panel-pad">
+    <section className="panel panel-pad manager-staff-page">
       <div className="row manager-page-head">
         <div>
           <h2>Staff and location assignments</h2>
@@ -165,14 +166,14 @@ export default function ManagerStaffPage() {
         </div>
         <button className="button ghost small" onClick={refresh} type="button">Refresh</button>
       </div>
-      <p className="manager-note">
+      <p className="manager-note manager-staff-note">
         Only Managers can create accounts, assign system roles, and manage location access. Permission bundles are fixed by the system; Managers cannot add custom permissions. Give temporary passwords to employees through a secure channel.
       </p>
       {error && <p className="form-error" role="alert">{error}</p>}
       {success && <p className="form-success" role="status">{success}</p>}
-      <section className="manager-subrecord">
+      <section className="manager-subrecord manager-staff-create">
         <h3>Create staff account</h3>
-        <form className="manager-order-filters" onSubmit={createStaff}>
+        <form className="manager-order-filters manager-staff-create-form" onSubmit={createStaff}>
           <label>
             Full name
             <input className="input" autoComplete="name" maxLength={150} onChange={(event) => setNewStaff({ ...newStaff, full_name: event.target.value })} required value={newStaff.full_name} />
@@ -204,13 +205,13 @@ export default function ManagerStaffPage() {
             Confirm temporary password
             <input className="input" autoComplete="new-password" minLength={10} onChange={(event) => setNewStaff({ ...newStaff, password_confirmation: event.target.value })} required type="password" value={newStaff.password_confirmation} />
           </label>
-          <button className="button" disabled={busy} type="submit">{busy ? 'Saving…' : 'Create staff account'}</button>
+          <button className="button manager-staff-submit" disabled={busy} type="submit">{busy ? 'Saving…' : 'Create staff account'}</button>
         </form>
         <p className="small-text muted">Staff must replace the temporary password at first sign-in. It is never returned by the API.</p>
       </section>
       {loading && <p className="small-text muted" role="status">Loading staff…</p>}
       {staffLoaded && !error && !employees.length && <p className="muted">No staff accounts are configured.</p>}
-      <div className="manager-order-list">
+      <div className="manager-order-list manager-staff-list">
         {employees.map((employee) => {
           const currentLocationIds = new Set(
             (employee.location_assignments ?? [])
@@ -218,9 +219,9 @@ export default function ManagerStaffPage() {
               .map((assignment) => assignment.location_id),
           )
           return (
-            <article className="manager-order-card" key={employee.id}>
-              <div className="manager-order-card-head">
-                <div>
+            <article className="manager-order-card manager-staff-card" key={employee.id}>
+              <div className="manager-order-card-head manager-staff-card-head">
+                <div className="manager-staff-identity">
                   <strong>{employee.full_name} · {employee.employee_number}</strong>
                   <p className="small-text muted">{employee.user?.email} · {employee.mobile_number ?? 'No mobile number'}</p>
                 </div>
@@ -228,12 +229,12 @@ export default function ManagerStaffPage() {
                   {employee.terminated_at ? 'Terminated' : 'Active'}
                 </span>
               </div>
-              <p className="small-text">
+              <p className="small-text manager-staff-meta">
                 Roles: {(employee.roles ?? []).map((role) => role.name).join(', ') || 'None'}
                 {' · '}Hired {localDateTime(employee.hired_at)}
                 {employee.must_change_password && ' · Temporary password must be changed'}
               </p>
-              <div className="manager-order-actions">
+              <div className="manager-order-actions manager-staff-actions">
                 {!employee.terminated_at && (
                   <>
                     <select
@@ -274,9 +275,9 @@ export default function ManagerStaffPage() {
                   ))}
                 </details>
               )}
-              <div className="manager-order-list">
+              <div className="manager-order-list manager-staff-assignments">
                 {(employee.location_assignments ?? []).map((assignment) => (
-                  <div className="manager-subrecord" key={assignment.id}>
+                  <div className="manager-subrecord manager-staff-assignment" key={assignment.id}>
                     <span>
                       {assignment.location?.name ?? 'Unknown location'} · assigned {localDateTime(assignment.assigned_at)}
                       {assignment.revoked_at ? ` · revoked ${localDateTime(assignment.revoked_at)}` : ''}
@@ -295,7 +296,7 @@ export default function ManagerStaffPage() {
                 ))}
               </div>
               {!employee.terminated_at && (
-                <div className="manager-order-actions">
+                <div className="manager-order-actions manager-staff-assignment-controls">
                   <select
                     className="select"
                     onChange={(event) => setSelections((current) => ({ ...current, [employee.id]: event.target.value }))}

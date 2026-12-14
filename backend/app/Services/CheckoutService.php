@@ -16,6 +16,7 @@ class CheckoutService
     public function __construct(
         private readonly RoutingProvider $routing,
         private readonly NotificationService $notifications,
+        private readonly CustomerOriginResolver $customerOrigins,
     ) {}
 
     public function quote(User $user, int $addressId): array
@@ -26,6 +27,7 @@ class CheckoutService
         $address = CustomerAddress::query()
             ->whereKey($addressId)
             ->where('customer_profile_id', $profile->id)
+            ->with('barangay')
             ->first();
         if (! $address) {
             throw ValidationException::withMessages([
@@ -87,7 +89,8 @@ class CheckoutService
             ))
             : 0;
         $eligibleLocations = $this->eligibleCandidates($requiredIngredients);
-        $rankedLocations = $this->rankCandidates($address, $eligibleLocations);
+        $origin = $this->customerOrigins->resolve($address);
+        $rankedLocations = $this->rankCandidates($eligibleLocations, $origin);
 
         return [
             'items' => array_map(fn ($item): array => [
@@ -103,6 +106,8 @@ class CheckoutService
             'minimum_order_met' => $subtotalCents >= $minimumCents,
             'eligible_location_count' => count($rankedLocations),
             'eligible_locations' => $rankedLocations,
+            'distance_basis' => $origin['basis'] ?? null,
+            'distance_is_approximate' => $origin['is_approximate'] ?? false,
             'can_submit' => $subtotalCents >= $minimumCents && $rankedLocations !== [],
         ];
     }
@@ -114,6 +119,7 @@ class CheckoutService
         ?int $customerSelectedLocationId = null,
         ?int $managerOverrideLocationId = null,
         ?int $managerOverrideEmployeeId = null,
+        ?int $customerSelectedInventoryAccountId = null,
     ): array {
         if (! in_array($method, ['cod', 'gcash'], true)) {
             throw ValidationException::withMessages([
@@ -225,6 +231,7 @@ class CheckoutService
         $routingProfile = 'motorcycle';
         $routingDistance = null;
         $assignmentMethod = 'automatic';
+        $origin = null;
 
         if ($managerOverrideLocationId !== null) {
             $manager = $managerOverrideEmployeeId !== null
@@ -249,18 +256,23 @@ class CheckoutService
             }
             $assignmentMethod = 'manager_override';
         } else {
-            $routingResults = $this->rankCandidates($address, $candidateRows);
+            $origin = $this->customerOrigins->resolve($address);
+            $routingResults = $this->rankCandidates($candidateRows, $origin);
             if ($routingResults === []) {
                 throw ValidationException::withMessages([
                     'location' => 'No valid motorcycle route is available.',
                 ]);
             }
 
-            $winner = $customerSelectedLocationId === null
-                ? $routingResults[0]
-                : collect($routingResults)->first(
-                    fn (array $option): bool => (int) $option['location_id'] === $customerSelectedLocationId
-                );
+            $winner = $customerSelectedInventoryAccountId !== null
+                ? collect($routingResults)->first(
+                    fn (array $option): bool => (int) $option['inventory_account_id'] === $customerSelectedInventoryAccountId
+                )
+                : ($customerSelectedLocationId === null
+                    ? $routingResults[0]
+                    : collect($routingResults)->first(
+                        fn (array $option): bool => (int) $option['location_id'] === $customerSelectedLocationId
+                    ));
             if (! $winner) {
                 throw ValidationException::withMessages([
                     'location' => 'The selected fulfillment option is no longer eligible.',
@@ -271,8 +283,11 @@ class CheckoutService
             $selected = collect($candidateRows)->first(
                 fn (object $row): bool => (int) $row->inventory_account_id === (int) $winner['inventory_account_id']
             );
-            if ($customerSelectedLocationId !== null) {
+            if ($customerSelectedInventoryAccountId !== null || $customerSelectedLocationId !== null) {
                 $assignmentMethod = 'customer_choice';
+            }
+            if ($origin['is_approximate'] ?? false) {
+                $routingProvider .= ' · barangay approximate';
             }
         }
 
@@ -289,6 +304,7 @@ class CheckoutService
             $address,
             $method,
             $selected,
+            $customerSelectedInventoryAccountId,
             $foodSubtotalCents,
             $routingProvider,
             $routingProfile,
@@ -381,6 +397,27 @@ class CheckoutService
                         'location' => 'The selected mobile cart has no eligible active deployment.',
                     ]);
                 }
+            }
+
+            $lockedInventoryAccount = DB::table('inventory_accounts')
+                ->where('id', $selected->inventory_account_id)
+                ->lockForUpdate()
+                ->first();
+            $accountMatchesSelection = $lockedInventoryAccount
+                && (bool) $lockedInventoryAccount->is_active
+                && ($selected->mobile_cart_id === null
+                    ? (int) $lockedInventoryAccount->location_id === (int) $selected->location_id
+                        && $lockedInventoryAccount->mobile_cart_id === null
+                    : $lockedInventoryAccount->location_id === null
+                        && (int) $lockedInventoryAccount->mobile_cart_id === (int) $selected->mobile_cart_id);
+            if ($customerSelectedInventoryAccountId !== null
+                && (int) $selected->inventory_account_id !== $customerSelectedInventoryAccountId) {
+                $accountMatchesSelection = false;
+            }
+            if (! $accountMatchesSelection) {
+                throw ValidationException::withMessages([
+                    'location' => 'The selected inventory account is no longer eligible.',
+                ]);
             }
 
             $lockedItems = DB::table('cart_items')
@@ -663,7 +700,13 @@ class CheckoutService
         $rows = DB::table('inventory_accounts')
             ->leftJoin('locations', 'locations.id', '=', 'inventory_accounts.location_id')
             ->leftJoin('mobile_carts', 'mobile_carts.id', '=', 'inventory_accounts.mobile_cart_id')
-            ->leftJoin('cart_deployments', 'cart_deployments.mobile_cart_id', '=', 'mobile_carts.id')
+            ->leftJoin('cart_deployments', function ($join): void {
+                $join->on('cart_deployments.mobile_cart_id', '=', 'mobile_carts.id')
+                    ->where('cart_deployments.status', 'active')
+                    ->where('cart_deployments.started_at', '<=', now())
+                    ->where('cart_deployments.scheduled_end_at', '>=', now());
+            })
+            ->leftJoin('locations as deployment_locations', 'deployment_locations.id', '=', 'cart_deployments.location_id')
             ->where('inventory_accounts.is_active', true)
             ->select([
                 'inventory_accounts.id as inventory_account_id',
@@ -678,6 +721,8 @@ class CheckoutService
                 'mobile_carts.latitude as cart_latitude',
                 'mobile_carts.longitude as cart_longitude',
                 'cart_deployments.location_id as deployment_location_id',
+                'deployment_locations.latitude as deployment_latitude',
+                'deployment_locations.longitude as deployment_longitude',
             ])
             ->get();
 
@@ -699,10 +744,10 @@ class CheckoutService
 
             $latitude = $mobileCartId === null
                 ? $row->branch_latitude
-                : $row->cart_latitude;
+                : $row->deployment_latitude;
             $longitude = $mobileCartId === null
                 ? $row->branch_longitude
-                : $row->cart_longitude;
+                : $row->deployment_longitude;
 
             if ($latitude === null || $longitude === null) {
                 continue;
@@ -757,24 +802,19 @@ class CheckoutService
         return $candidates;
     }
 
-    private function rankCandidates(CustomerAddress $address, array $candidates): array
+    /**
+     * @param  array{latitude:float,longitude:float,basis:string,is_approximate:bool}|null  $origin
+     */
+    private function rankCandidates(array $candidates, ?array $origin): array
     {
         if ($candidates === []) {
             return [];
         }
 
-        if ($address->latitude === null || $address->longitude === null) {
-            return array_map(static fn (object $candidate): array => [
-                'inventory_account_id' => (int) $candidate->inventory_account_id,
-                'location_id' => (int) $candidate->location_id,
-                'location_name' => $candidate->location_name,
-                'location_code' => $candidate->location_code,
-                'mobile_cart_id' => $candidate->mobile_cart_id,
-                'mobile_cart_code' => $candidate->mobile_cart_code,
-                'is_mobile_cart' => $candidate->mobile_cart_id !== null,
-                'distance_meters' => null,
-                'distance_label' => 'Delivery available',
-            ], $candidates);
+        if ($origin === null) {
+            throw ValidationException::withMessages([
+                'address_id' => 'Select a map pin for this delivery address before selecting a delivery location. The barangay has no reliable representative coordinates.',
+            ]);
         }
 
         $destinations = array_map(static fn (object $candidate): array => [
@@ -787,8 +827,8 @@ class CheckoutService
 
         try {
             $routingResults = $this->routing->motorcycleDistances(
-                (float) $address->longitude,
-                (float) $address->latitude,
+                $origin['longitude'],
+                $origin['latitude'],
                 $destinations,
             );
         } catch (ConnectionException|RuntimeException) {
@@ -799,12 +839,13 @@ class CheckoutService
 
         usort($routingResults, static function ($left, $right): int {
             $distanceComparison = $left->distanceMeters <=> $right->distanceMeters;
+
             return $distanceComparison !== 0
                 ? $distanceComparison
                 : $left->inventoryAccountId <=> $right->inventoryAccountId;
         });
 
-        return array_values(array_map(function ($result) use ($candidates): array {
+        return array_values(array_map(function ($result) use ($candidates, $origin): array {
             $candidate = collect($candidates)->first(
                 fn (object $row): bool => (int) $row->inventory_account_id === (int) $result->inventoryAccountId
             );
@@ -822,6 +863,8 @@ class CheckoutService
                 'is_mobile_cart' => $candidate->mobile_cart_id !== null,
                 'distance_meters' => (float) $result->distanceMeters,
                 'distance_label' => $this->distanceLabel((float) $result->distanceMeters),
+                'distance_is_approximate' => $origin['is_approximate'],
+                'distance_basis' => $origin['basis'],
             ];
         }, $routingResults));
     }

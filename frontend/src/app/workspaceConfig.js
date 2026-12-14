@@ -9,7 +9,6 @@ export const cashierNavigation = [
 export const managerNavigation = [
   { id: 'overview', label: 'Overview' },
   { id: 'orders', label: 'Orders & delivery' },
-  { id: 'refunds', label: 'Refunds' },
   { id: 'deployments', label: 'Cart deployments' },
   { id: 'inventory', label: 'Inventory' },
   { id: 'products', label: 'Products & recipes' },

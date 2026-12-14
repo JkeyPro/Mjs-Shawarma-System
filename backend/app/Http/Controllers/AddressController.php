@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Barangay;
 use App\Models\CustomerAddress;
+use App\Services\BarangayBoundaryValidator;
 use App\Services\Routing\RoutingProvider;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -48,7 +49,7 @@ class AddressController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, BarangayBoundaryValidator $boundaries): JsonResponse
     {
         $profile = $request->user()?->customerProfile;
         abort_unless($profile, 403, 'Customer profile is required.');
@@ -81,7 +82,9 @@ class AddressController extends Controller
             ]);
         }
 
-        $address = DB::transaction(function () use ($profile, $validated, $barangay, $mapPinConfirmed): CustomerAddress {
+        $coordinates = $this->validatedCoordinates($validated, $barangay, $boundaries);
+
+        $address = DB::transaction(function () use ($profile, $validated, $barangay, $mapPinConfirmed, $coordinates): CustomerAddress {
             $isDefault = (bool) ($validated['is_default'] ?? false);
             if ($isDefault) {
                 $profile->addresses()->update(['is_default' => false]);
@@ -96,8 +99,8 @@ class AddressController extends Controller
                 'barangay_id' => $barangay->id,
                 'landmark' => $validated['landmark'] ?? null,
                 'delivery_instructions' => $validated['delivery_instructions'] ?? null,
-                'latitude' => isset($validated['latitude']) ? round((float) $validated['latitude'], 6, PHP_ROUND_HALF_UP) : null,
-                'longitude' => isset($validated['longitude']) ? round((float) $validated['longitude'], 6, PHP_ROUND_HALF_UP) : null,
+                'latitude' => $coordinates['latitude'],
+                'longitude' => $coordinates['longitude'],
                 'map_pin_confirmed_at' => $mapPinConfirmed ? now() : null,
                 'is_default' => $isDefault,
             ]);
@@ -108,7 +111,7 @@ class AddressController extends Controller
         ], 201);
     }
 
-    public function update(Request $request, CustomerAddress $address): JsonResponse
+    public function update(Request $request, CustomerAddress $address, BarangayBoundaryValidator $boundaries): JsonResponse
     {
         $profile = $request->user()?->customerProfile;
         abort_unless($profile && (int) $address->customer_profile_id === (int) $profile->id, 404);
@@ -138,7 +141,9 @@ class AddressController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($profile, $address, $validated, $barangay, $mapPinConfirmed): void {
+        $coordinates = $this->validatedCoordinates($validated, $barangay, $boundaries);
+
+        DB::transaction(function () use ($profile, $address, $validated, $barangay, $mapPinConfirmed, $coordinates): void {
             if ($validated['is_default'] ?? false) {
                 $profile->addresses()->where('id', '<>', $address->id)->update(['is_default' => false]);
             }
@@ -151,14 +156,41 @@ class AddressController extends Controller
                 'barangay_id' => $barangay->id,
                 'landmark' => $validated['landmark'] ?? null,
                 'delivery_instructions' => $validated['delivery_instructions'] ?? null,
-                'latitude' => isset($validated['latitude']) ? round((float) $validated['latitude'], 6, PHP_ROUND_HALF_UP) : null,
-                'longitude' => isset($validated['longitude']) ? round((float) $validated['longitude'], 6, PHP_ROUND_HALF_UP) : null,
+                'latitude' => $coordinates['latitude'],
+                'longitude' => $coordinates['longitude'],
                 'map_pin_confirmed_at' => $mapPinConfirmed ? now() : null,
                 'is_default' => (bool) ($validated['is_default'] ?? $address->is_default),
             ]);
         });
 
         return response()->json(['address' => $address->refresh()->load('barangay')]);
+    }
+
+    /** @return array{latitude:float|null,longitude:float|null} */
+    private function validatedCoordinates(array $validated, Barangay $barangay, BarangayBoundaryValidator $boundaries): array
+    {
+        $hasLatitude = array_key_exists('latitude', $validated) && $validated['latitude'] !== null;
+        $hasLongitude = array_key_exists('longitude', $validated) && $validated['longitude'] !== null;
+        if ($hasLatitude !== $hasLongitude) {
+            throw ValidationException::withMessages([
+                'latitude' => 'Latitude and longitude must be provided together.',
+                'longitude' => 'Latitude and longitude must be provided together.',
+            ]);
+        }
+        if (! $hasLatitude) {
+            return ['latitude' => null, 'longitude' => null];
+        }
+
+        $latitude = round((float) $validated['latitude'], 6, PHP_ROUND_HALF_UP);
+        $longitude = round((float) $validated['longitude'], 6, PHP_ROUND_HALF_UP);
+        if (! $boundaries->contains((string) $barangay->code, $latitude, $longitude)) {
+            throw ValidationException::withMessages([
+                'latitude' => 'The map pin must be inside the selected barangay boundary.',
+                'longitude' => 'The map pin must be inside the selected barangay boundary.',
+            ]);
+        }
+
+        return ['latitude' => $latitude, 'longitude' => $longitude];
     }
 
     public function setDefault(Request $request, CustomerAddress $address): JsonResponse
