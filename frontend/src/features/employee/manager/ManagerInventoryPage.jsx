@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api } from '../../../api/client.js'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, isRequestCancelled } from '../../../api/client.js'
 import { apiErrorMessage, localDateTime } from '../pos/posHelpers.js'
+import useDebouncedValue from '../../../hooks/useDebouncedValue.js'
+
+const isMainBranch = (account) => account.location_type === 'permanent_branch'
+  && !account.mobile_cart_id
+  && account.location_name?.trim().toLowerCase() === 'visayan village'
 
 export default function ManagerInventoryPage() {
   const [inventory, setInventory] = useState({
@@ -10,6 +15,7 @@ export default function ManagerInventoryPage() {
     ingredients: [],
   })
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 300)
   const [accountId, setAccountId] = useState('')
   const [operation, setOperation] = useState('receipt')
   const [movement, setMovement] = useState({
@@ -25,35 +31,74 @@ export default function ManagerInventoryPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const inventoryController = useRef(null)
+  const defaultLocationApplied = useRef(false)
 
   const loadInventory = useCallback(async () => {
     const params = {}
-    if (search.trim()) params.search = search.trim()
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
     if (accountId) params.inventory_account_id = accountId
-    const { data } = await api.get('/manager/inventory', { params })
-    setInventory(data)
-  }, [accountId, search])
+    const controller = new AbortController()
+    inventoryController.current?.abort()
+    inventoryController.current = controller
+    try {
+      const { data } = await api.get('/manager/inventory', { params, signal: controller.signal })
+      if (controller.signal.aborted || inventoryController.current !== controller) return
+      setInventory(data)
+    } finally {
+      if (inventoryController.current === controller) {
+        inventoryController.current = null
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+  }, [accountId, debouncedSearch])
 
   useEffect(() => {
     let active = true
     const params = {}
-    if (search.trim()) params.search = search.trim()
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
     if (accountId) params.inventory_account_id = accountId
-    api.get('/manager/inventory', { params })
+    const controller = new AbortController()
+    inventoryController.current?.abort()
+    inventoryController.current = controller
+    api.get('/manager/inventory', { params, signal: controller.signal })
       .then(({ data }) => {
-        if (active) setInventory(data)
+        if (!active || controller.signal.aborted || inventoryController.current !== controller) return
+        setInventory(data)
+        if (!defaultLocationApplied.current) {
+          defaultLocationApplied.current = true
+          const visayanVillageMainBranch = data.accounts.find((account) =>
+            account.is_active && isMainBranch(account))
+          if (visayanVillageMainBranch) {
+            const mainBranchId = String(visayanVillageMainBranch.id)
+            setAccountId(mainBranchId)
+            setMovement((current) => ({
+              ...current,
+              inventory_account_id: mainBranchId,
+            }))
+          }
+        }
       })
       .catch((requestError) => {
-        if (active) setError(apiErrorMessage(requestError, 'Inventory could not be loaded.'))
+        if (active && !controller.signal.aborted) {
+          setError(apiErrorMessage(requestError, 'Inventory could not be loaded.'))
+        }
       })
       .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => { active = false }
-  }, [accountId, search])
+        if (inventoryController.current === controller) {
+          inventoryController.current = null
+          if (!controller.signal.aborted) setLoading(false)
+        }
+    })
+    return () => {
+      active = false
+      inventoryController.current?.abort()
+    }
+  }, [accountId, debouncedSearch])
 
   const refresh = async () => {
     setError('')
+    setLoading(true)
     try {
       await loadInventory()
     } catch (requestError) {
@@ -97,10 +142,13 @@ export default function ManagerInventoryPage() {
         counted_quantity: '',
         reason: '',
       }))
+      setLoading(true)
       try {
         await loadInventory()
       } catch (requestError) {
-        setError(`Movement recorded, but balances could not be refreshed: ${apiErrorMessage(requestError, 'Refresh failed.')}`)
+        if (!isRequestCancelled(requestError)) {
+          setError(`Movement recorded, but balances could not be refreshed: ${apiErrorMessage(requestError, 'Refresh failed.')}`)
+        }
       }
     } catch (requestError) {
       setError(apiErrorMessage(requestError, 'Inventory movement could not be recorded.'))
@@ -109,27 +157,83 @@ export default function ManagerInventoryPage() {
     }
   }
 
-  if (loading) {
-    return <section className="panel panel-pad"><p role="status">Loading inventory…</p></section>
-  }
-
-  const accountLabel = (account) => account.location_name
-    ?? `Mobile cart ${account.mobile_cart_code}`
+  const listLoading = loading || search !== debouncedSearch
+  const accountLabel = (account) => account.mobile_cart_id
+    ? `${account.mobile_cart_name ?? `Mobile cart ${account.mobile_cart_code}`} · ${account.mobile_cart_code}`
+    : isMainBranch(account)
+      ? `${account.location_name} · Main branch`
+      : account.location_type === 'permanent_branch'
+        ? `${account.location_name} · Branch`
+      : account.location_name
+  const mobileCartAccounts = inventory.accounts.filter((account) => account.mobile_cart_id && account.is_active)
+  const mainBranchAccounts = inventory.accounts.filter((account) => account.location_type === 'permanent_branch' && !account.mobile_cart_id && account.is_active)
+  const defaultMainBranch = mainBranchAccounts.find(isMainBranch) ?? mainBranchAccounts[0]
+  const selectedCartAccount = mobileCartAccounts.find((account) => Number(account.id) === Number(accountId))
+  const mobileCartBalance = (accountId) => inventory.balances
+    .filter((balance) => Number(balance.inventory_account_id) === Number(accountId))
+    .reduce((total, balance) => total + Number(balance.available_quantity ?? 0), 0)
   const activeAccounts = inventory.accounts.filter((account) => account.is_active)
 
   return (
     <div className="manager-forms">
       <section className="panel panel-pad">
-        <h2>Record stock movement</h2>
+        <div className="row manager-page-head">
+          <div>
+            <h2>Mobile cart stock</h2>
+            <p className="small-text muted">Select a cart to move stock from the permanent main branch. Branch stock decreases as cart stock increases.</p>
+          </div>
+          <span className="pill green">{mobileCartAccounts.length} cart{mobileCartAccounts.length === 1 ? '' : 's'}</span>
+        </div>
+        {!mobileCartAccounts.length && <p className="muted">Create a mobile cart in Cart Deployments first. Its inventory account will appear here automatically.</p>}
+        {!!mobileCartAccounts.length && !mainBranchAccounts.length && <p className="form-error">Add or activate a permanent branch before restocking carts.</p>}
+        <div className="manager-order-list">
+          {mobileCartAccounts.map((account) => {
+            const selected = Number(accountId) === Number(account.id)
+            return (
+              <button
+                className={`manager-order-card inventory-cart-card${selected ? ' selected' : ''}`}
+                key={account.id}
+                onClick={() => {
+                  setAccountId(String(account.id))
+                  setOperation('transfer')
+                  setMovement((current) => ({
+                    ...current,
+                    inventory_account_id: String(account.id),
+                    source_inventory_account_id: String(defaultMainBranch?.id ?? ''),
+                    target_inventory_account_id: String(account.id),
+                    reason: `Replenishment to ${account.mobile_cart_name ?? account.mobile_cart_code} from ${defaultMainBranch?.location_name ?? 'main branch'}`,
+                  }))
+                }}
+                type="button"
+              >
+                <span className="manager-order-card-head">
+                  <span>
+                    <strong>{account.mobile_cart_name ?? account.mobile_cart_code}</strong>
+                    <span className="small-text muted">{account.mobile_cart_code} · Inventory account #{account.id}</span>
+                  </span>
+                  <span className={`pill ${account.mobile_cart_status === 'in_service' ? 'green' : 'yellow'}`}>{account.mobile_cart_status?.replaceAll('_', ' ')}</span>
+                </span>
+                <span className="inventory-cart-card-total">Available stock: <strong>{mobileCartBalance(account.id).toFixed(2)}</strong></span>
+                <span className="button ghost small">{selected ? 'Selected for transfer' : 'Transfer stock from main branch'}</span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+      <section className="panel panel-pad">
+        <h2>{selectedCartAccount ? `Restock ${selectedCartAccount.mobile_cart_name ?? selectedCartAccount.mobile_cart_code}` : 'Record stock movement'}</h2>
         <p className="small-text muted">
-          Manager-only actions are recorded in the append-only inventory ledger. Transfers use available stock and cannot consume order reservations.
+          {selectedCartAccount
+            ? 'Cart restocking transfers stock from the permanent main branch, reducing branch stock and adding the same quantity to the cart. Reserved stock cannot be transferred.'
+            : 'Manager-only actions are recorded in the append-only inventory ledger. Transfers use available stock and cannot consume order reservations.'}
         </p>
         <form className="manager-order-filters" onSubmit={submitMovement}>
           <label>
             Movement
             <select
               className="select"
-              onChange={(event) => setOperation(event.target.value)}
+              disabled={Boolean(selectedCartAccount)}
+              onChange={(event) => setOperation(selectedCartAccount ? 'transfer' : event.target.value)}
               value={operation}
             >
               <option value="receipt">Receive stock</option>
@@ -140,7 +244,7 @@ export default function ManagerInventoryPage() {
           {operation === 'transfer' ? (
             <>
               <label>
-                From account
+                {selectedCartAccount ? 'From permanent main branch' : 'From account'}
                 <select
                   className="select"
                   onChange={(event) => setMovement({ ...movement, source_inventory_account_id: event.target.value })}
@@ -148,7 +252,7 @@ export default function ManagerInventoryPage() {
                   value={movement.source_inventory_account_id}
                 >
                   <option value="">Select source</option>
-                  {activeAccounts.map((account) => (
+                  {(selectedCartAccount ? mainBranchAccounts : activeAccounts).map((account) => (
                     <option key={account.id} value={account.id}>
                       #{account.id} · {accountLabel(account)}
                     </option>
@@ -156,7 +260,7 @@ export default function ManagerInventoryPage() {
                 </select>
               </label>
               <label>
-                To account
+                {selectedCartAccount ? 'To mobile cart' : 'To account'}
                 <select
                   className="select"
                   onChange={(event) => setMovement({ ...movement, target_inventory_account_id: event.target.value })}
@@ -164,7 +268,7 @@ export default function ManagerInventoryPage() {
                   value={movement.target_inventory_account_id}
                 >
                   <option value="">Select destination</option>
-                  {activeAccounts.map((account) => (
+                  {(selectedCartAccount ? mobileCartAccounts : activeAccounts).map((account) => (
                     <option key={account.id} value={account.id}>
                       #{account.id} · {accountLabel(account)}
                     </option>
@@ -247,10 +351,12 @@ export default function ManagerInventoryPage() {
             className="button primary"
             disabled={saving
               || !inventory.ingredients.length
-              || (operation === 'transfer' ? activeAccounts.length < 2 : !activeAccounts.length)}
+              || (operation === 'transfer' && selectedCartAccount
+                ? !mainBranchAccounts.length || !movement.target_inventory_account_id
+                : operation === 'transfer' ? activeAccounts.length < 2 : !activeAccounts.length)}
             type="submit"
           >
-            {saving ? 'Saving…' : 'Record movement'}
+            {saving ? 'Saving…' : selectedCartAccount ? 'Transfer stock to cart' : 'Record movement'}
           </button>
         </form>
         {error && <p className="form-error" role="alert">{error}</p>}
@@ -269,11 +375,53 @@ export default function ManagerInventoryPage() {
         <div className="manager-order-filters">
           <label>
             Search location or ingredient
-            <input className="input" onChange={(event) => setSearch(event.target.value)} value={search} />
+            <input
+              className="input"
+              onChange={(event) => {
+                inventoryController.current?.abort()
+                setLoading(true)
+                const value = event.target.value
+                setSearch(value)
+              }}
+              value={search}
+            />
           </label>
           <label>
             Inventory account
-            <select className="select" onChange={(event) => setAccountId(event.target.value)} value={accountId}>
+            <select
+              className="select"
+              onChange={(event) => {
+                inventoryController.current?.abort()
+                setLoading(true)
+                const nextAccountId = event.target.value
+                const cartAccount = mobileCartAccounts.find((account) => String(account.id) === nextAccountId)
+                const branchAccount = mainBranchAccounts.find((account) => String(account.id) === nextAccountId)
+                setAccountId(nextAccountId)
+                if (cartAccount) {
+                  setOperation('transfer')
+                  setMovement((current) => ({
+                    ...current,
+                    inventory_account_id: nextAccountId,
+                    source_inventory_account_id: String(defaultMainBranch?.id ?? ''),
+                    target_inventory_account_id: nextAccountId,
+                    reason: `Replenishment to ${cartAccount.mobile_cart_name ?? cartAccount.mobile_cart_code} from ${defaultMainBranch?.location_name ?? 'main branch'}`,
+                  }))
+                } else {
+                  const targetAccountId = branchAccount?.id
+                    ? String(branchAccount.id)
+                    : String(defaultMainBranch?.id ?? '')
+                  setOperation('receipt')
+                  setMovement((current) => ({
+                    ...current,
+                    inventory_account_id: targetAccountId,
+                    source_inventory_account_id: '',
+                    target_inventory_account_id: '',
+                    reason: '',
+                  }))
+                }
+              }}
+              value={accountId}
+            >
               <option value="">All accounts</option>
               {inventory.accounts.map((account) => (
                 <option key={account.id} value={account.id}>
@@ -283,7 +431,12 @@ export default function ManagerInventoryPage() {
             </select>
           </label>
         </div>
-        {!inventory.balances.length && <p className="muted">No inventory balances match this filter.</p>}
+        {listLoading && (
+          <p className="small-text muted" role="status">
+            {inventory.balances.length ? 'Updating inventory…' : 'Loading inventory…'}
+          </p>
+        )}
+        {!listLoading && !inventory.balances.length && <p className="muted">No inventory balances match this filter.</p>}
         <div className="table-wrap manager-table-wrap">
           <table>
             <thead>
@@ -299,7 +452,7 @@ export default function ManagerInventoryPage() {
             <tbody>
               {inventory.balances.map((balance) => (
                 <tr key={`${balance.inventory_account_id}-${balance.ingredient_id}`}>
-                  <td>#{balance.inventory_account_id} · {balance.location_name ?? `Cart ${balance.mobile_cart_code}`}</td>
+                  <td>#{balance.inventory_account_id} · {balance.location_name ?? balance.mobile_cart_name ?? `Cart ${balance.mobile_cart_code}`}</td>
                   <td>{balance.ingredient_name} <span className="small-text muted">({balance.ingredient_code})</span></td>
                   <td>{balance.on_hand_quantity} {balance.unit}</td>
                   <td>{balance.reserved_quantity} {balance.unit}</td>
@@ -323,7 +476,7 @@ export default function ManagerInventoryPage() {
                 <span>{transaction.quantity_change} {transaction.unit}</span>
               </div>
               <p className="small-text muted">
-                Account #{transaction.inventory_account_id} · {transaction.location_name ?? `Cart ${transaction.mobile_cart_code}`}
+                Account #{transaction.inventory_account_id} · {transaction.location_name ?? transaction.mobile_cart_name ?? `Cart ${transaction.mobile_cart_code}`}
                 {' · '}{localDateTime(transaction.occurred_at)}
                 {transaction.movement_reference ? ` · Movement ${transaction.movement_reference}` : ''}
               </p>

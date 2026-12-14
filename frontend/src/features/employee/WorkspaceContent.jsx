@@ -3,19 +3,19 @@ import EmptyState from '../../components/feedback/EmptyState.jsx'
 
 const ManagerOrdersPage = lazy(() => import('./manager/ManagerOrdersPage.jsx'))
 const ManagerOverviewPage = lazy(() => import('./manager/ManagerOverviewPage.jsx'))
+const ManagerProductsPage = lazy(() => import('./manager/ManagerProductsPage.jsx'))
 const ManagerAnalyticsPage = lazy(() => import('./manager/ManagerAnalyticsPage.jsx'))
-const ManagerDeploymentsPage = lazy(() => import('./manager/ManagerDeploymentsPage.jsx'))
+const ManagerDeploymentsPage = lazy(() => import('./manager/ManagerCartDeploymentsPage.jsx'))
 const ManagerInventoryPage = lazy(() => import('./manager/ManagerInventoryPage.jsx'))
 const ManagerLocationsPage = lazy(() => import('./manager/ManagerLocationsPage.jsx'))
-const ManagerPromotionsPage = lazy(() => import('./manager/ManagerPromotionsPage.jsx'))
 const ManagerRefundsPage = lazy(() => import('./manager/ManagerRefundsPage.jsx'))
 const ManagerSettingsPage = lazy(() => import('./manager/ManagerSettingsPage.jsx'))
 const ManagerStaffPage = lazy(() => import('./manager/ManagerStaffPage.jsx'))
 const ManagerZonesPage = lazy(() => import('./manager/ManagerZonesPage.jsx'))
 const PosOrdersPage = lazy(() => import('./pos/PosOrdersPage.jsx'))
-const PosPaymentsPage = lazy(() => import('./pos/PosPaymentsPage.jsx'))
 const PosTerminalPage = lazy(() => import('./pos/PosTerminalPage.jsx'))
-const KitchenOrdersPage = lazy(() => import('./kitchen/KitchenOrdersPage.jsx'))
+const PosReceiptsPage = lazy(() => import('./pos/PosReceiptsPage.jsx'))
+const CashierDashboardPage = lazy(() => import('./pos/CashierDashboardPage.jsx'))
 
 function loadedPage(page) {
   return (
@@ -34,27 +34,12 @@ export default function WorkspaceContent({ workspace, page, onNavigate }) {
     return loadedPage(<PosOrdersPage />)
   }
 
-  if (workspace === 'cashier' && page === 'payment') {
-    return loadedPage(<PosPaymentsPage />)
-  }
-
-  if (workspace === 'kitchen' && page === 'queue') {
-    return loadedPage(<KitchenOrdersPage />)
+  if (workspace === 'cashier' && page === 'receipt') {
+    return loadedPage(<PosReceiptsPage />)
   }
 
   if (workspace === 'cashier' && page === 'dashboard') {
-    return (
-      <div className="dashboard-grid">
-        <section className="panel panel-pad">
-          <h3>Shift overview</h3>
-          <EmptyState title="No shift data yet" description="Workspace activity will appear here." />
-        </section>
-        <section className="panel panel-pad">
-          <h3>Live queue</h3>
-          <EmptyState title="No orders in the queue" description="Incoming orders will appear here." />
-        </section>
-      </div>
-    )
+    return loadedPage(<CashierDashboardPage />)
   }
 
   if (workspace === 'manager' && page === 'orders') {
@@ -73,10 +58,6 @@ export default function WorkspaceContent({ workspace, page, onNavigate }) {
     return loadedPage(<ManagerRefundsPage />)
   }
 
-  if (workspace === 'manager' && page === 'promotions') {
-    return loadedPage(<ManagerPromotionsPage />)
-  }
-
   if (workspace === 'manager' && page === 'settings') {
     return loadedPage(<ManagerSettingsPage />)
   }
@@ -91,6 +72,10 @@ export default function WorkspaceContent({ workspace, page, onNavigate }) {
 
   if (workspace === 'manager' && page === 'inventory') {
     return loadedPage(<ManagerInventoryPage />)
+  }
+
+  if (workspace === 'manager' && page === 'products') {
+    return loadedPage(<ManagerProductsPage />)
   }
 
   if (workspace === 'manager' && page === 'staff') {

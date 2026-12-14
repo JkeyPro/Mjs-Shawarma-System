@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client.js'
 import { apiErrorMessage, localDateTime, peso } from './posHelpers.js'
 
@@ -9,26 +9,36 @@ export default function PosPaymentsPage() {
   const [busyAttemptId, setBusyAttemptId] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
+  const requestId = useRef(0)
 
   const loadOrders = useCallback(async () => {
-    const { data } = await api.get('/pos/orders')
+    const currentRequestId = ++requestId.current
+    const { data } = await api.get('/pos/orders', { params: { page } })
+    if (currentRequestId !== requestId.current) return
     setOrders(data.orders.data)
-  }, [])
+    setPagination({
+      current_page: data.orders.current_page,
+      last_page: data.orders.last_page,
+      total: data.orders.total,
+    })
+  }, [page])
 
   useEffect(() => {
     let active = true
-    api.get('/pos/orders')
-      .then(({ data }) => {
-        if (active) setOrders(data.orders.data)
-      })
+    loadOrders()
       .catch((requestError) => {
         if (active) setError(apiErrorMessage(requestError, 'POS payment attempts could not be loaded.'))
       })
       .finally(() => {
         if (active) setLoading(false)
       })
-    return () => { active = false }
-  }, [])
+    return () => {
+      active = false
+      requestId.current += 1
+    }
+  }, [loadOrders])
 
   const reviewAttempt = async (attempt, action, reason = '') => {
     setBusyAttemptId(attempt.id)
@@ -67,7 +77,7 @@ export default function PosPaymentsPage() {
         <button className="button ghost small" onClick={() => loadOrders().catch((requestError) => setError(apiErrorMessage(requestError, 'Payments could not be refreshed.')))} type="button">Refresh</button>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {!attempts.length && <p className="muted">No POS GCash attempts are waiting for review.</p>}
+      {!attempts.length && <p className="muted">No pending GCash attempts are on this page. Check other pages for older POS orders.</p>}
       <div className="pos-payment-list">
         {attempts.map(({ order, attempt }) => (
           <article className="pos-order-card" key={attempt.id}>
@@ -134,6 +144,13 @@ export default function PosPaymentsPage() {
           </article>
         ))}
       </div>
+      {pagination.total > 0 && (
+        <div className="row" aria-label="POS payment review pages">
+          <span className="small-text muted">Page {pagination.current_page} of {pagination.last_page} · {pagination.total} orders</span>
+          <button className="button ghost small" disabled={loading || page <= 1} onClick={() => { setError(''); setLoading(true); setPage((current) => current - 1) }} type="button">Previous</button>
+          <button className="button ghost small" disabled={loading || page >= pagination.last_page} onClick={() => { setError(''); setLoading(true); setPage((current) => current + 1) }} type="button">Next</button>
+        </div>
+      )}
     </section>
   )
 }

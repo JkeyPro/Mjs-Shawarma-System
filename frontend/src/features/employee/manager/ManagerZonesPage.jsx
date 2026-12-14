@@ -38,7 +38,8 @@ export default function ManagerZonesPage() {
 
   useEffect(() => {
     let active = true
-    api.get('/manager/delivery-zones')
+    const controller = new AbortController()
+    api.get('/manager/delivery-zones', { signal: controller.signal })
       .then(({ data }) => {
         if (active) setCoverage(data)
       })
@@ -48,7 +49,10 @@ export default function ManagerZonesPage() {
       .finally(() => {
         if (active) setLoading(false)
       })
-    return () => { active = false }
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
 
   const editZone = (zone) => {
@@ -126,7 +130,7 @@ export default function ManagerZonesPage() {
       <section className="panel panel-pad">
         <div className="row manager-page-head">
           <div>
-            <h2>Delivery zones</h2>
+            <h2>Tagum City delivery zones</h2>
             <p className="small-text muted">
               Set a fixed delivery fee and assign each barangay to at most one active zone.
               Fee changes affect new orders only.
@@ -246,8 +250,8 @@ export default function ManagerZonesPage() {
       </section>
 
       <section className="panel panel-pad">
-        <h2>Barangay directory</h2>
-        <p className="small-text muted">Inactive barangays remain on saved addresses but cannot be used for new checkout.</p>
+        <h2>Tagum City barangay directory</h2>
+        <p className="small-text muted">The official 23 Tagum City barangays are preloaded. Inactive barangays remain on saved addresses but cannot be used for new checkout.</p>
         <div className="manager-order-list">
           {coverage.barangays.map((barangay) => (
             <div className="manager-subrecord" key={barangay.id}>
@@ -279,8 +283,9 @@ export default function ManagerZonesPage() {
           ))}
           {!coverage.barangays.length && <p className="muted">No barangays configured.</p>}
         </div>
-        <form className="manager-form" onSubmit={saveBarangay}>
-          <h3>{barangayForm.id ? 'Edit barangay' : 'Add barangay'}</h3>
+        {barangayForm.id && (
+          <form className="manager-form" onSubmit={saveBarangay}>
+          <h3>Edit barangay</h3>
           <div className="manager-form-grid">
             <label>
               Barangay name
@@ -325,7 +330,8 @@ export default function ManagerZonesPage() {
               Clear
             </button>
           </div>
-        </form>
+          </form>
+        )}
       </section>
     </div>
   )

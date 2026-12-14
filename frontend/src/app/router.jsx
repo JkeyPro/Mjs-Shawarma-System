@@ -28,7 +28,6 @@ export const router = createBrowserRouter([
       { path: 'menu/:productId', element: <CustomerPage page="product" /> },
       { path: 'cashier', element: <Navigate to="cashier/dashboard" replace /> },
       { path: 'manager', element: <Navigate to="manager/overview" replace /> },
-      { path: 'kitchen', element: <Navigate to="kitchen/orders" replace /> },
       ...employeeRouteDefinitions,
       { path: '*', element: <NotFoundPage /> },
     ],

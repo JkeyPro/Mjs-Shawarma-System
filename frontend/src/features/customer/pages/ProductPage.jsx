@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../../../api/client.js'
 import ProductCard from '../components/ProductCard.jsx'
+import { productImageUrl } from '../productImageUrl.js'
 
 const peso = new Intl.NumberFormat('en-PH', {
   style: 'currency',
@@ -33,17 +35,17 @@ export default function ProductPage({ productId, onNavigate }) {
 
   return (
     <main className="page">
-      <p className="small-text"><Link className="text-button" to="/menu">← Back to menu</Link></p>
+      <p className="small-text"><Link className="text-button icon-text-button" to="/menu"><ArrowLeft aria-hidden="true" size={16} strokeWidth={1.9} /> Back to menu</Link></p>
       <section className="product-detail panel">
         {product.image_path
-          ? <img className="product-detail-photo" src={`/storage/${product.image_path}`} alt={product.name} />
+          ? <img className="product-detail-photo" src={productImageUrl(product.image_path)} alt={product.name} />
           : <div className="product-detail-photo product-photo-placeholder" role="img" aria-label={`${product.name} photo not yet added`}><span>MJ</span></div>}
         <div className="product-detail-copy">
           <span className="eyebrow">{product.category?.name ?? 'Freshly made'}</span>
           <h1>{product.name}</h1>
           <p className="subtitle">{product.description || 'Freshly prepared to order.'}</p>
           <strong className="price product-detail-price">{peso.format(Number(product.base_price))}</strong>
-          <ProductCard compact product={product} onNavigate={onNavigate} />
+          <ProductCard compact loginReturnTo="/menu" product={product} onNavigate={onNavigate} />
         </div>
       </section>
     </main>

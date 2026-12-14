@@ -14,7 +14,6 @@ export const employeeRoutes = {
     dashboard: '/cashier/dashboard',
     pos: '/cashier/pos',
     orders: '/cashier/orders',
-    payment: '/cashier/payment',
     receipt: '/cashier/receipt',
     'cashier-account': '/cashier/account',
   },
@@ -22,10 +21,10 @@ export const employeeRoutes = {
     overview: '/manager/overview',
     orders: '/manager/orders',
     refunds: '/manager/refunds',
-    promotions: '/manager/promotions',
     locations: '/manager/locations',
     deployments: '/manager/deployments',
     inventory: '/manager/inventory',
+    products: '/manager/products',
     staff: '/manager/staff',
     zones: '/manager/zones',
     settings: '/manager/settings',
@@ -35,16 +34,12 @@ export const employeeRoutes = {
     activity: '/manager/activity',
     'manager-account': '/manager/account',
   },
-  kitchen: {
-    queue: '/kitchen/orders',
-  },
 }
 
 export const workspaceRoutes = {
   storefront: customerRoutes.home,
   cashier: employeeRoutes.cashier.dashboard,
   manager: employeeRoutes.manager.overview,
-  kitchen: employeeRoutes.kitchen.queue,
 }
 
 export function getRoutePath(routes, key) {
@@ -74,4 +69,20 @@ export function getWorkspaceForPath(pathname) {
   }
 
   return null
+}
+
+// Employee accounts must always enter their assigned workspace after login.
+// Customer accounts may return to the page that started the login flow.
+export function getPostLoginPath(user, returnTo = null) {
+  const roles = user?.employee?.roles ?? []
+
+  if (roles.includes('manager')) {
+    return employeeRoutes.manager.overview
+  }
+
+  if (roles.includes('cashier')) {
+    return employeeRoutes.cashier.pos
+  }
+
+  return returnTo ?? customerRoutes.home
 }

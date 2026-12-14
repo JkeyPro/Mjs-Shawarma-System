@@ -1,19 +1,29 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Minus, Plus } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../../../api/client.js'
+import { productImageUrl } from '../../customer/productImageUrl.js'
+import useDebouncedValue from '../../../hooks/useDebouncedValue.js'
 import { apiErrorMessage, peso } from './posHelpers.js'
 
 export default function PosTerminalPage() {
+  const navigate = useNavigate()
   const [products, setProducts] = useState([])
+  const [productPage, setProductPage] = useState(1)
+  const [productPagination, setProductPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
+  const [productLoading, setProductLoading] = useState(true)
+  const [productError, setProductError] = useState('')
   const [locations, setLocations] = useState([])
   const [inventoryAccountId, setInventoryAccountId] = useState('')
   const [cart, setCart] = useState({})
   const [search, setSearch] = useState('')
+  const searchTerm = search.trim()
+  const debouncedSearch = useDebouncedValue(searchTerm)
   const [paymentMethod, setPaymentMethod] = useState('cash')
-  const [customerQuery, setCustomerQuery] = useState('')
-  const [customers, setCustomers] = useState([])
-  const [customer, setCustomer] = useState(null)
   const [gcashDraft, setGcashDraft] = useState({ reference: '', evidence: null })
   const [pendingGcashOrder, setPendingGcashOrder] = useState(null)
+  const [confirmationOpen, setConfirmationOpen] = useState(false)
+  const [cashReceived, setCashReceived] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -21,14 +31,10 @@ export default function PosTerminalPage() {
 
   useEffect(() => {
     let active = true
-    Promise.all([
-      api.get('/products', { params: { per_page: 48 } }),
-      api.get('/pos/locations'),
-    ])
-      .then(([productResponse, locationResponse]) => {
+    api.get('/pos/locations')
+      .then(({ data }) => {
         if (!active) return
-        setProducts(productResponse.data.products.data)
-        const availableLocations = locationResponse.data.locations
+        const availableLocations = data.locations
         setLocations(availableLocations)
         setInventoryAccountId(String(availableLocations[0]?.inventory_account_id ?? ''))
       })
@@ -41,19 +47,41 @@ export default function PosTerminalPage() {
     return () => { active = false }
   }, [])
 
-  const visibleProducts = useMemo(() => {
-    const normalizedSearch = search.trim().toLocaleLowerCase()
-    if (!normalizedSearch) return products
-    return products.filter((product) =>
-      `${product.name} ${product.description ?? ''}`.toLocaleLowerCase().includes(normalizedSearch),
-    )
-  }, [products, search])
+  useEffect(() => {
+    if (searchTerm !== debouncedSearch) return undefined
+
+    const controller = new AbortController()
+    api.get('/products', {
+      params: {
+        per_page: 48,
+        page: productPage,
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      },
+      signal: controller.signal,
+    })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return
+        setProducts(data.products.data)
+        setProductPagination({
+          current_page: data.products.current_page,
+          last_page: data.products.last_page,
+          total: data.products.total,
+        })
+      })
+      .catch((requestError) => {
+        if (!controller.signal.aborted) setProductError(apiErrorMessage(requestError, 'POS products could not be loaded.'))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProductLoading(false)
+      })
+    return () => controller.abort()
+  }, [productPage, searchTerm, debouncedSearch])
 
   const cartItems = useMemo(
     () => Object.values(cart).filter((line) => line.quantity > 0),
     [cart],
   )
-  const total = cartItems.reduce(
+  const estimatedTotal = cartItems.reduce(
     (sum, line) => sum + Number(line.product.base_price) * line.quantity,
     0,
   )
@@ -68,19 +96,6 @@ export default function PosTerminalPage() {
     })
   }
 
-  const searchCustomers = async (event) => {
-    event.preventDefault()
-    setError('')
-    try {
-      const { data } = await api.get('/pos/customers', {
-        params: { query: customerQuery.trim() },
-      })
-      setCustomers(data.customers)
-    } catch (requestError) {
-      setError(apiErrorMessage(requestError, 'Customer search could not be completed.'))
-    }
-  }
-
   const createOrder = async () => {
     setBusy(true)
     setError('')
@@ -88,17 +103,14 @@ export default function PosTerminalPage() {
     try {
       const { data } = await api.post('/pos/orders', {
         inventory_account_id: Number(inventoryAccountId),
-        ...(customer ? { customer_profile_id: customer.customer_profile_id } : {}),
         payment_method: paymentMethod,
+        cash_received: paymentMethod === 'cash' ? cashReceived : null,
         items: cartItems.map(({ product, quantity }) => ({
           product_id: Number(product.id),
           quantity,
         })),
       })
       setCart({})
-      setCustomer(null)
-      setCustomers([])
-      setCustomerQuery('')
       if (data.order.payment_method === 'gcash') {
         setPendingGcashOrder(data.order)
         setNotice(`Order ${data.order.order_number} is awaiting GCash verification. Submit the cashier-recorded reference and evidence below.`)
@@ -106,8 +118,10 @@ export default function PosTerminalPage() {
         setPendingGcashOrder(null)
         setNotice(`Cash payment recorded. Order ${data.order.order_number} is confirmed.`)
       }
+      return data.order
     } catch (requestError) {
       setError(apiErrorMessage(requestError, 'The POS order could not be created.'))
+      return false
     } finally {
       setBusy(false)
     }
@@ -153,7 +167,15 @@ export default function PosTerminalPage() {
             <span className="sr-only">Search products</span>
             <input
               className="input"
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                const nextSearch = event.target.value
+                if (nextSearch.trim() !== searchTerm) {
+                  setProductError('')
+                  setProductLoading(true)
+                  setProductPage(1)
+                }
+                setSearch(nextSearch)
+              }}
               placeholder="Search products"
               type="search"
               value={search}
@@ -161,95 +183,63 @@ export default function PosTerminalPage() {
           </label>
         </div>
         {error && <p className="form-error" role="alert">{error}</p>}
+        {productError && <p className="form-error" role="alert">{productError}</p>}
         {!locations.length
           ? <p className="form-error" role="alert">No active POS location is assigned or available.</p>
           : (
             <div className="pos-products">
-              {visibleProducts.map((product) => (
+              {productLoading && <p className="muted" role="status">Loading products…</p>}
+              {!productLoading && !productError && products.map((product) => (
                 <article className="pos-product-card" key={product.id}>
-                  <div className="pos-product-symbol" aria-hidden="true">MJ</div>
+                  {product.image_path
+                    ? <img className="pos-product-image" src={productImageUrl(product.image_path)} alt={product.name} loading="lazy" decoding="async" />
+                    : <div className="pos-product-symbol" aria-hidden="true">MJ</div>}
                   <strong>{product.name}</strong>
                   {product.description && <p className="small-text muted">{product.description}</p>}
                   <div className="row">
                     <span className="price">{peso.format(Number(product.base_price))}</span>
                     <button
                       aria-label={`Add ${product.name}`}
+                      title={`Add ${product.name}`}
                       className="add-button"
                       onClick={() => changeQuantity(product, 1)}
                       type="button"
-                    >+</button>
+                    ><Plus aria-hidden="true" size={18} strokeWidth={1.9} /></button>
                   </div>
                 </article>
               ))}
-              {!visibleProducts.length && <p className="muted">No matching products are available.</p>}
+            {!productLoading && !products.length && !productError && <p className="muted">No matching products are available.</p>}
             </div>
           )}
+        {productPagination.last_page > 1 && (
+          <div className="row" aria-label="POS product pages">
+            <span className="small-text muted">Page {productPagination.current_page} of {productPagination.last_page} · {productPagination.total} products</span>
+            <button className="button ghost small" disabled={productLoading || productPage <= 1} onClick={() => { setProductError(''); setProductLoading(true); setProductPage((current) => current - 1) }} type="button">Previous</button>
+            <button className="button ghost small" disabled={productLoading || productPage >= productPagination.last_page} onClick={() => { setProductError(''); setProductLoading(true); setProductPage((current) => current + 1) }} type="button">Next</button>
+          </div>
+        )}
       </section>
 
       <aside className="panel panel-pad pos-current-order">
         <h2>Current order</h2>
-        <div className="form-field">
-          <label htmlFor="pos-location">Preparing location</label>
-          <select
-            className="select"
-            id="pos-location"
-            onChange={(event) => setInventoryAccountId(event.target.value)}
-            value={inventoryAccountId}
-          >
-            {locations.map((location) => (
-              <option key={location.inventory_account_id} value={location.inventory_account_id}>
-                {location.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <section className="pos-customer-select">
-          <div className="row">
-            <strong>Customer</strong>
-            {customer && <button className="text-button" onClick={() => setCustomer(null)} type="button">Clear</button>}
-          </div>
-          {customer
-            ? <p className="small-text">{customer.full_name} · {customer.mobile_number || customer.email}</p>
-            : (
-              <>
-                <form className="pos-customer-search" onSubmit={searchCustomers}>
-                  <input
-                    className="input"
-                    minLength={3}
-                    onChange={(event) => setCustomerQuery(event.target.value)}
-                    placeholder="Optional: find a customer"
-                    value={customerQuery}
-                  />
-                  <button className="button ghost small" disabled={customerQuery.trim().length < 3} type="submit">Find</button>
-                </form>
-                {customers.map((result) => (
-                  <button
-                    className="pos-customer-result"
-                    key={result.customer_profile_id}
-                    onClick={() => setCustomer(result)}
-                    type="button"
-                  >
-                    {result.full_name}<small>{result.mobile_number || result.email}</small>
-                  </button>
-                ))}
-              </>
-            )}
-        </section>
-
+        {locations.length > 0 && (
+          <p className="small-text muted">Stock location: {locations.find((location) => String(location.inventory_account_id) === inventoryAccountId)?.label ?? locations[0].label}</p>
+        )}
         <div className="pos-cart-lines">
           {!cartItems.length && <p className="muted">Add products to start an order.</p>}
           {cartItems.map(({ product, quantity }) => (
             <div className="pos-order-line" key={product.id}>
-              <div className="pos-product-mini" aria-hidden="true">MJ</div>
+              {product.image_path
+                ? <img className="pos-product-mini pos-product-mini-image" src={productImageUrl(product.image_path)} alt="" />
+                : <div className="pos-product-mini" aria-hidden="true">MJ</div>}
               <div>
                 <strong>{product.name}</strong>
                 <small className="muted">{peso.format(Number(product.base_price))} each</small>
               </div>
               <div className="quantity">
-                <button aria-label={`Remove one ${product.name}`} onClick={() => changeQuantity(product, -1)} type="button">−</button>
+                <button aria-label={`Remove one ${product.name}`} title={`Remove one ${product.name}`} onClick={() => changeQuantity(product, -1)} type="button"><Minus aria-hidden="true" size={15} strokeWidth={2} /></button>
                 <strong>{quantity}</strong>
-                <button aria-label={`Add one ${product.name}`} onClick={() => changeQuantity(product, 1)} type="button">+</button>
+                <button aria-label={`Add one ${product.name}`} title={`Add one ${product.name}`} onClick={() => changeQuantity(product, 1)} type="button"><Plus aria-hidden="true" size={15} strokeWidth={2} /></button>
               </div>
             </div>
           ))}
@@ -259,17 +249,29 @@ export default function PosTerminalPage() {
           <span className="small-text muted">Payment method</span>
           <div className="segmented">
             <button className={paymentMethod === 'cash' ? 'active' : ''} onClick={() => setPaymentMethod('cash')} type="button">Cash</button>
-            <button className={paymentMethod === 'gcash' ? 'active' : ''} onClick={() => setPaymentMethod('gcash')} type="button">Manual GCash</button>
+            <button
+              aria-disabled="true"
+              className="disabled"
+              disabled
+              title="E-Payment is not available yet"
+              type="button"
+            >
+              E-Payment
+            </button>
           </div>
         </div>
-        <div className="summary-row"><strong>Total</strong><strong className="summary-total">{peso.format(total)}</strong></div>
+        <div className="summary-row"><strong>Estimated total</strong><strong className="summary-total">{peso.format(estimatedTotal)}</strong></div>
+        <p className="small-text muted">The server validates prices and records the authoritative total when you submit.</p>
         <button
           className="button block"
           disabled={!cartItems.length || !inventoryAccountId || busy || Boolean(pendingGcashOrder)}
-          onClick={createOrder}
+          onClick={() => {
+            setCashReceived(paymentMethod === 'cash' ? '' : '')
+            setConfirmationOpen(true)
+          }}
           type="button"
         >
-          {busy ? 'Submitting…' : 'Create POS order'}
+          Create POS order
         </button>
         {pendingGcashOrder && (
           <form className="gcash-proof-form pos-gcash-form" onSubmit={submitGcashAttempt}>
@@ -297,6 +299,63 @@ export default function PosTerminalPage() {
         )}
         {notice && <p className="form-success" role="status">{notice}</p>}
       </aside>
+      {confirmationOpen && (
+        <PosOrderConfirmationModal
+          busy={busy}
+          cashReceived={cashReceived}
+          onCashReceivedChange={setCashReceived}
+          onClose={() => { if (!busy) setConfirmationOpen(false) }}
+          onConfirm={async () => {
+            const createdOrder = await createOrder()
+            if (createdOrder) {
+              setConfirmationOpen(false)
+              if (createdOrder.payment_method !== 'gcash') {
+                navigate('/cashier/orders', { state: { focusOrderId: createdOrder.id } })
+              }
+            }
+          }}
+          paymentMethod={paymentMethod}
+          total={estimatedTotal}
+        />
+      )}
+    </div>
+  )
+}
+
+function PosOrderConfirmationModal({ busy, cashReceived, onCashReceivedChange, onClose, onConfirm, paymentMethod, total }) {
+  const received = Number(cashReceived)
+  const change = Math.max(0, received - total)
+  const cashValid = paymentMethod !== 'cash' || (Number.isFinite(received) && received >= total)
+
+  return (
+    <div className="pos-confirmation-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}>
+      <section aria-labelledby="pos-confirmation-title" aria-modal="true" className="pos-confirmation-modal" role="dialog">
+        <div className="pos-confirmation-header">
+          <div><p className="eyebrow">POS CHECKOUT</p><h2 id="pos-confirmation-title">Order Confirmation</h2></div>
+          <button aria-label="Close order confirmation" className="icon-button" disabled={busy} onClick={onClose} type="button">×</button>
+        </div>
+        <div className="pos-confirmation-summary"><span>Total amount</span><strong>{peso.format(total)}</strong></div>
+        {paymentMethod === 'cash' ? (
+          <>
+            <label className="small-text" htmlFor="pos-cash-received">Cash received</label>
+            <input
+              autoFocus
+              className="input pos-cash-input"
+              id="pos-cash-received"
+              min={total}
+              onChange={(event) => onCashReceivedChange(event.target.value)}
+              placeholder="Enter customer payment"
+              step="0.01"
+              type="number"
+              value={cashReceived}
+            />
+            <div className="pos-change-row"><span>Change</span><strong className={cashValid ? '' : 'is-invalid'}>{cashValid ? peso.format(change) : 'Insufficient cash'}</strong></div>
+          </>
+        ) : (
+          <p className="small-text muted">Manual GCash payment will be submitted for verification after the order is created.</p>
+        )}
+        <div className="pos-confirmation-actions"><button className="button ghost" disabled={busy} onClick={onClose} type="button">Cancel</button><button className="button" disabled={busy || !cashValid} onClick={onConfirm} type="button">{busy ? 'Creating…' : 'Confirm order'}</button></div>
+      </section>
     </div>
   )
 }

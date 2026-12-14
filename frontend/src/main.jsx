@@ -5,6 +5,7 @@ import './styles/tokens.css'
 import './index.css'
 import './prototype.css'
 import './App.css'
+import './styles/refinements.css'
 import { router } from './app/router.jsx'
 import { AuthProvider } from './auth/AuthContext.jsx'
 

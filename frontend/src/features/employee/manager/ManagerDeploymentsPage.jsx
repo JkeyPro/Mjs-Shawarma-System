@@ -43,7 +43,8 @@ export default function ManagerDeploymentsPage() {
 
   useEffect(() => {
     let active = true
-    api.get('/manager/locations')
+    const controller = new AbortController()
+    api.get('/manager/locations', { signal: controller.signal })
       .then(({ data }) => {
         if (active) setRecords(data)
       })
@@ -53,7 +54,10 @@ export default function ManagerDeploymentsPage() {
       .finally(() => {
         if (active) setLoading(false)
       })
-    return () => { active = false }
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
 
   const run = async (request, message) => {
@@ -100,10 +104,6 @@ export default function ManagerDeploymentsPage() {
     }))
   }
 
-  if (loading) {
-    return <section className="panel panel-pad"><p role="status">Loading deployments…</p></section>
-  }
-
   const availableCarts = records.mobile_carts.filter((cart) => cart.status === 'in_service')
   const availableLocations = records.locations.filter((location) => location.status === 'active')
 
@@ -112,6 +112,7 @@ export default function ManagerDeploymentsPage() {
       <section className="panel panel-pad">
         <h2>Mobile-cart deployments</h2>
         <p className="small-text muted">Overlapping schedules are rejected by PostgreSQL. Active deployments must remain inside an active location's schedule.</p>
+        {loading && <p className="small-text muted" role="status">Loading deployments…</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         {success && <p className="form-success" role="status">{success}</p>}
         <div className="manager-order-list">
