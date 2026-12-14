@@ -61,6 +61,10 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      - name: Validate Composer manifest and lockfile
+        working-directory: backend
+        run: composer validate --strict --no-interaction
+
       - name: Install backend dependencies
         working-directory: backend
         run: composer install --no-interaction --no-progress --prefer-dist --optimize-autoloader
@@ -81,6 +85,13 @@ jobs:
       - name: Check Laravel route registration
         working-directory: backend
         run: php artisan route:list --json > /dev/null
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
+      - name: Check Laravel configuration cache
+        working-directory: backend
+        run: php artisan config:cache
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

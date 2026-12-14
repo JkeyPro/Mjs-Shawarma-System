@@ -99,6 +99,23 @@ docker compose exec backend php artisan db:seed --force
 
 Product catalog imports can use the clean sample at `docs/sample-product-import.csv`. Manager product imports also support the legacy recipe-oriented CSV format shown in `docs/messy-product-import.csv`.
 
+## GitHub Actions CI
+
+The workflow in `.github/workflows/ci.yml` runs on pushes to `main`, `develop`, and `feature/**`, on pull requests targeting `main` or `develop`, and when manually dispatched. It cancels an older in-progress run for the same branch or pull request.
+
+The pipeline includes:
+
+- Frontend dependency installation with `npm ci`, Oxlint, and a production Vite build.
+- Composer manifest/lock validation, dependency installation, PHP syntax checks, Laravel Pint, route registration, and configuration-cache validation.
+- Docker Compose validation with CI-only credentials.
+- An isolated PostgreSQL 16/PostGIS test database named `shawarma_test`, guarded migrations, and the complete PostgreSQL PHPUnit suite.
+
+No production database, repository secrets, API keys, or deployment credentials are used by CI. Workflow permissions are limited to read-only repository contents.
+
+To review results, open the repository's **Actions** tab or open the checks shown on a pull request. A pull request should not be merged until all required checks are green. If CI fails, open the failed job, expand the failing step, reproduce the command locally using the setup instructions below, and push a focused fix to the same branch.
+
+The frontend currently has no `test` script, so CI runs its configured lint and build checks. Backend integration tests run against PostgreSQL/PostGIS rather than a developer or production database.
+
 ## Tests and checks
 
 Frontend checks:
