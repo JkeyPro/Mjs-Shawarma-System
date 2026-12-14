@@ -118,11 +118,11 @@ vendor/bin/pint --test
 php artisan route:list --json > $null
 ```
 
-Run the guarded PostgreSQL/PostGIS suite against the dedicated test database:
+Run the guarded PostgreSQL/PostGIS suite against the dedicated test database. This command creates the schema in `shawarma_test` before running PHPUnit:
 
 ```powershell
 Set-Location ..
-docker compose --profile test run --build --rm backend-test
+docker compose --profile test run --build --rm backend-test sh -lc 'php tests/Support/require_pgsql_test_database.php && php artisan migrate --force --no-interaction && ./vendor/bin/phpunit --configuration=phpunit.pgsql.xml'
 ```
 
 The CI workflow performs the safety check, migrates `shawarma_test`, and then runs PHPUnit. Do not point the test suite at the development database.
