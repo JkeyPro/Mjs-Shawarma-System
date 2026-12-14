@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\DB;
 
@@ -13,7 +13,7 @@ require_once __DIR__.'/../Support/require_pgsql_test_database.php';
 
 final class ManagerLocationTest extends TestCase
 {
-    use DatabaseMigrations;
+    use RefreshDatabase;
 
     public function test_manager_creates_inventory_backed_location_and_cart_then_activates_a_deployment(): void
     {
@@ -24,8 +24,8 @@ final class ManagerLocationTest extends TestCase
             'location_code' => 'manager-location',
             'name' => 'Manager Location',
             'location_type' => 'permanent_branch',
-            'latitude' => '14.600000',
-            'longitude' => '120.980000',
+            'latitude' => '7.447000',
+            'longitude' => '125.807000',
             'coordinates_confirmed' => true,
         ])->assertCreated()
             ->json('location_id');
@@ -46,8 +46,8 @@ final class ManagerLocationTest extends TestCase
 
         $cartId = (int) $this->postJson('/api/manager/mobile-carts', [
             'asset_code' => 'manager-cart',
-            'latitude' => '14.610000',
-            'longitude' => '120.990000',
+            'latitude' => '7.448000',
+            'longitude' => '125.808000',
             'coordinates_confirmed' => true,
         ])->assertCreated()
             ->json('mobile_cart_id');

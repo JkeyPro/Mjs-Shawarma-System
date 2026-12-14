@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client.js'
+import { downloadReceipt } from '../../../api/downloadReceipt.js'
 import { apiErrorMessage, localDateTime, peso, statusLabels } from '../pos/posHelpers.js'
 
 
@@ -14,6 +15,7 @@ export default function ManagerOrdersPage() {
   const [action, setAction] = useState(emptyAction)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [downloadingReceiptId, setDownloadingReceiptId] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const ordersController = useRef(null)
@@ -52,6 +54,18 @@ export default function ManagerOrdersPage() {
     setLoading(true)
     setPage(1)
     setFilters((current) => ({ ...current, [name]: value }))
+  }
+
+  const downloadOrderReceipt = async (orderId) => {
+    setDownloadingReceiptId(orderId)
+    setError('')
+    try {
+      await downloadReceipt(orderId)
+    } catch (requestError) {
+      setError(requestError.response?.data?.message ?? 'The receipt could not be downloaded.')
+    } finally {
+      setDownloadingReceiptId(null)
+    }
   }
 
   useEffect(() => {
@@ -661,14 +675,14 @@ export default function ManagerOrdersPage() {
                     </button>
                 )}
                 {order.status === 'completed' && order.payment_status === 'paid' && (
-                  <a
+                  <button
                     className="button ghost small"
-                    href={`/api/orders/${order.id}/receipt`}
-                    rel="noreferrer"
-                    target="_blank"
+                    disabled={downloadingReceiptId === order.id}
+                    onClick={() => downloadOrderReceipt(order.id)}
+                    type="button"
                   >
-                    Download receipt
-                  </a>
+                    {downloadingReceiptId === order.id ? 'Downloading…' : 'Download receipt'}
+                  </button>
                 )}
               </div>
               {actionForm(order)}

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +16,7 @@ require_once __DIR__.'/../Support/require_pgsql_test_database.php';
 
 final class ManagerProductCatalogTest extends TestCase
 {
-    use DatabaseMigrations;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -205,6 +205,33 @@ final class ManagerProductCatalogTest extends TestCase
             'is_available' => false,
         ]);
         $this->assertDatabaseMissing('product_ingredients', ['product_id' => $productId]);
+    }
+
+    public function test_simple_menu_csv_imports_rows_reports_duplicates_and_rejects_invalid_values(): void
+    {
+        [$manager] = $this->createEmployee('manager');
+        $csv = "name,category,price,description,available\n"
+            ."Chicken Plate,Meals,150.00,Chicken with rice,true\n"
+            ."Chicken Plate,Meals,150.00,Duplicate menu item,true\n"
+            .",Meals,90.00,Missing product name,true\n"
+            ."Invalid Price,Meals,free,Invalid price row,true\n"
+            ."Invalid Availability,Meals,90.00,Invalid availability row,maybe\n";
+
+        $response = $this->actingAs($manager)->post('/api/manager/products/import', [
+            'file' => UploadedFile::fake()->createWithContent('menu.csv', $csv),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertOk()
+            ->assertJsonPath('import.rows_seen', 5)
+            ->assertJsonPath('import.drafted', 1)
+            ->assertJsonPath('import.skipped', 4);
+        $this->assertDatabaseHas('products', [
+            'sku' => 'IMPORT-CHICKEN-PLATE',
+            'name' => 'Chicken Plate',
+            'is_active' => false,
+            'is_available' => false,
+        ]);
+        $response->assertJsonFragment(['row' => 3, 'message' => 'Duplicate product in CSV; the same SKU or generated product name was already listed on row 2.']);
     }
 
     private function filenameFromPath(string $path): string

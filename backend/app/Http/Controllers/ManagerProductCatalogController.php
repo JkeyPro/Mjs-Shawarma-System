@@ -91,6 +91,7 @@ class ManagerProductCatalogController extends Controller
             'file' => ['required', 'file', 'max:10240'],
             'defer_ingredients' => ['sometimes', 'boolean'],
         ]);
+        $deferIngredientsWasSpecified = $request->has('defer_ingredients');
         $deferIngredients = $request->boolean('defer_ingredients');
 
         $file = $request->file('file');
@@ -139,7 +140,18 @@ class ManagerProductCatalogController extends Controller
             }
         }
 
-        $requiredHeaders = ['sku', 'name', 'base_price', 'ingredient_codes'];
+        if (! array_key_exists('base_price', $headerMap) && array_key_exists('price', $headerMap)) {
+            $headerMap['base_price'] = $headerMap['price'];
+        }
+        if (! array_key_exists('is_available', $headerMap) && array_key_exists('available', $headerMap)) {
+            $headerMap['is_available'] = $headerMap['available'];
+        }
+
+        $legacyFormat = array_key_exists('sku', $headerMap)
+            || array_key_exists('ingredient_codes', $headerMap);
+        $requiredHeaders = $legacyFormat
+            ? ['sku', 'name', 'base_price', 'ingredient_codes']
+            : ['name', 'category', 'base_price', 'description', 'is_available'];
         $missingHeaders = array_values(array_diff($requiredHeaders, array_keys($headerMap)));
         if ($missingHeaders !== []) {
             fclose($stream);
@@ -149,6 +161,10 @@ class ManagerProductCatalogController extends Controller
         }
 
         $rowNumber = 1;
+        $seenSkus = [];
+        $deferIngredients = $deferIngredientsWasSpecified
+            ? $deferIngredients
+            : ! $legacyFormat;
         while (($row = fgetcsv($stream, 0, $delimiter, '"', '')) !== false) {
             $rowNumber++;
             if (! is_array($row) || count(array_filter($row, fn (mixed $value): bool => trim((string) $value) !== '')) === 0) {
@@ -162,12 +178,20 @@ class ManagerProductCatalogController extends Controller
             }
 
             try {
+                $importSku = $this->importSku($record);
+                if (array_key_exists($importSku, $seenSkus)) {
+                    throw new \RuntimeException('Duplicate product in CSV; the same SKU or generated product name was already listed on row '.$seenSkus[$importSku].'.');
+                }
+                $seenSkus[$importSku] = $rowNumber;
+                $record['sku'] = $importSku;
+                $record['_simple_format'] = ! $legacyFormat;
+
                 $imported = DB::transaction(fn (): array => $this->importProductRow($record, $deferIngredients));
                 $result[$imported['action']]++;
-                if ($imported['missing_ingredients'] !== [] && count($result['issues']) < 100) {
+                if ($imported['draft_reason'] !== null && count($result['issues']) < 100) {
                     $result['issues'][] = [
                         'row' => $rowNumber,
-                        'message' => 'Imported as an inactive draft. Add active ingredients before activating: '.implode(', ', $imported['missing_ingredients']).'.',
+                        'message' => 'Imported as an inactive draft. '.$imported['draft_reason'],
                     ];
                 }
             } catch (Throwable $exception) {
@@ -201,7 +225,7 @@ class ManagerProductCatalogController extends Controller
         ]);
     }
 
-    /** @return array{action:string,missing_ingredients:array<int,string>} */
+    /** @return array{action:string,draft_reason:?string} */
     private function importProductRow(array $record, bool $deferIngredients = false): array
     {
         $sku = strtoupper(trim((string) ($record['sku'] ?? '')));
@@ -214,11 +238,13 @@ class ManagerProductCatalogController extends Controller
         }
 
         $price = $this->importPrice($record['base_price'] ?? '');
+        $requestedActive = $this->importBoolean($record['is_active'] ?? '', true);
+        $requestedAvailable = $this->importBoolean($record['is_available'] ?? '', true);
         $codes = array_values(array_unique(array_filter(array_map(
             fn (string $code): string => strtoupper(trim($code)),
             preg_split('/[;,|]+/', (string) ($record['ingredient_codes'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [],
         ))));
-        if ($codes === []) {
+        if ($codes === [] && ! $deferIngredients) {
             throw new \RuntimeException('At least one ingredient code is required.');
         }
 
@@ -233,43 +259,87 @@ class ManagerProductCatalogController extends Controller
         }
 
         $categoryName = trim((string) ($record['category'] ?? ''));
-        $category = $categoryName === ''
-            ? null
-            : ProductCategory::query()
+        if (($record['_simple_format'] ?? false) && $categoryName === '') {
+            throw new \RuntimeException('Category is required.');
+        }
+        if (($record['_simple_format'] ?? false) && trim((string) ($record['description'] ?? '')) === '') {
+            throw new \RuntimeException('Description is required.');
+        }
+        $category = null;
+        if ($categoryName !== '') {
+            if (mb_strlen($categoryName) > 100 || preg_match('/\A[\pL\pN][\pL\pN &()\/\'-]{0,99}\z/u', $categoryName) !== 1) {
+                throw new \RuntimeException('Category is missing or invalid.');
+            }
+            $category = ProductCategory::query()
                 ->whereRaw('LOWER(name) = ?', [mb_strtolower($categoryName)])
                 ->first();
-        if ($categoryName !== '' && $category === null) {
-            throw new \RuntimeException('Unknown category: '.$categoryName.'.');
+            if ($category === null && ! $deferIngredients) {
+                throw new \RuntimeException('Unknown category: '.$categoryName.'.');
+            }
+            if ($category === null) {
+                $category = ProductCategory::query()->create([
+                    'name' => $categoryName,
+                    'sort_order' => ((int) (ProductCategory::query()->max('sort_order') ?? -1)) + 1,
+                    'is_active' => true,
+                ]);
+            }
         }
 
         $product = Product::query()->where('sku', $sku)->first();
         $action = $product === null ? 'created' : 'updated';
         $product ??= new Product;
+        $isDraft = $codes === [] || $missingIngredients !== [];
         $product->fill([
             'sku' => $sku,
             'name' => $name,
             'description' => trim((string) ($record['description'] ?? '')) ?: null,
             'base_price' => $price,
             'category_id' => $category?->id,
-            'is_active' => $missingIngredients === []
-                ? $this->importBoolean($record['is_active'] ?? '', true)
+            'is_active' => ! $isDraft
+                ? $requestedActive
                 : false,
-            'is_available' => $missingIngredients === []
-                ? $this->importBoolean($record['is_available'] ?? '', true)
+            'is_available' => ! $isDraft
+                ? $requestedAvailable
                 : false,
         ]);
         $product->save();
 
         if ($missingIngredients === []) {
-            $product->ingredients()->sync(collect($codes)->mapWithKeys(
-                fn (string $code): array => [$ingredients[$code]->id => ['quantity_per_unit' => '1.000000']],
-            )->all());
+            if ($codes !== []) {
+                $product->ingredients()->sync(collect($codes)->mapWithKeys(
+                    fn (string $code): array => [$ingredients[$code]->id => ['quantity_per_unit' => '1.000000']],
+                )->all());
+            }
         }
 
         return [
-            'action' => $missingIngredients === [] ? $action : 'drafted',
-            'missing_ingredients' => $missingIngredients,
+            'action' => $isDraft ? 'drafted' : $action,
+            'draft_reason' => $isDraft
+                ? ($missingIngredients === []
+                    ? 'Add active ingredients before activating.'
+                    : 'Add active ingredients before activating: '.implode(', ', $missingIngredients).'.')
+                : null,
         ];
+    }
+
+    private function importSku(array $record): string
+    {
+        $providedSku = trim((string) ($record['sku'] ?? ''));
+        if ($providedSku !== '') {
+            if (preg_match('/\A[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\z/', $providedSku) !== 1) {
+                throw new \RuntimeException('SKU is missing or invalid.');
+            }
+
+            return strtoupper($providedSku);
+        }
+
+        $name = trim((string) ($record['name'] ?? ''));
+        $generated = strtoupper(Str::slug($name, '-'));
+        if ($generated === '') {
+            throw new \RuntimeException('Product name is missing or invalid.');
+        }
+
+        return substr('IMPORT-'.$generated, 0, 64);
     }
 
     private function importPrice(string $value): string

@@ -86,7 +86,10 @@ final class ManagerStaffInventoryTest extends TestCase
         $this->getJson('/api/manager/delivery-zones')
             ->assertOk()
             ->assertJsonPath('zones', [])
-            ->assertJsonPath('barangays', []);
+            ->assertJsonFragment([
+                'name' => 'Apokon',
+                'code' => '1102319001',
+            ]);
 
         $this->deleteJson("/api/manager/staff/{$cashierId}/locations/{$locationId}")
             ->assertOk()

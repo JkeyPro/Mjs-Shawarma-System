@@ -8,7 +8,7 @@ use App\Models\Employee;
 use App\Models\User;
 use App\Services\ManagerInventoryMovementService;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -17,7 +17,7 @@ require_once __DIR__.'/../Support/require_pgsql_test_database.php';
 
 final class ManagerInventoryMovementsTest extends TestCase
 {
-    use DatabaseMigrations;
+    use RefreshDatabase;
 
     public function test_manager_can_receive_stock_and_preserves_a_ledger_snapshot(): void
     {

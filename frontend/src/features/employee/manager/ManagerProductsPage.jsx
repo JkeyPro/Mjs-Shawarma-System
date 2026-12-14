@@ -520,7 +520,7 @@ export default function ManagerProductsPage() {
         </form>
         <label className="manager-product-import-defer">
           <input checked={deferIngredients} onChange={(event) => setDeferIngredients(event.target.checked)} type="checkbox" />
-          Import rows with missing ingredients as inactive drafts
+          Import rows without active recipes as inactive drafts
         </label>
         {deferIngredients && <p className="small-text muted">Drafts cannot be ordered or used in POS until you add their ingredients and activate them.</p>}
         {importSummary && (

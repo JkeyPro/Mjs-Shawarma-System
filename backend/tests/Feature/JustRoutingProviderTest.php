@@ -98,6 +98,7 @@ final class JustRoutingProviderTest extends TestCase
             'lat' => 14.345678,
             'formatted' => 'Confirmed Street, Quezon City',
             'place_id' => 'test-place-id',
+            'components' => [],
         ]], $results);
         Http::assertSent(function (ClientRequest $request): bool {
             $query = [];

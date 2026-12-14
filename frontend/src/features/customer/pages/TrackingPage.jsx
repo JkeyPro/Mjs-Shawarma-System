@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell } from 'lucide-react'
 import { api } from '../../../api/client.js'
+import { downloadReceipt } from '../../../api/downloadReceipt.js'
 import { useAuth } from '../../../auth/useAuth.js'
 
 const peso = new Intl.NumberFormat('en-PH', {
@@ -51,7 +52,20 @@ export default function TrackingPage({ onNavigate }) {
   const [notificationPagination, setNotificationPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [gcashDrafts, setGcashDrafts] = useState({})
   const [submittingGcashFor, setSubmittingGcashFor] = useState(null)
+  const [downloadingReceiptId, setDownloadingReceiptId] = useState(null)
   const [error, setError] = useState('')
+
+  const downloadOrderReceipt = async (orderId) => {
+    setDownloadingReceiptId(orderId)
+    setError('')
+    try {
+      await downloadReceipt(orderId)
+    } catch (requestError) {
+      setError(requestError.response?.data?.message ?? 'The receipt could not be downloaded.')
+    } finally {
+      setDownloadingReceiptId(null)
+    }
+  }
 
   const loadData = useCallback(async () => {
     const [orderResponse, notificationResponse] = await Promise.all([
@@ -257,7 +271,9 @@ export default function TrackingPage({ onNavigate }) {
                   {order.status === 'pending_payment' && <button className="button ghost small" onClick={() => cancelOrder(order.id)} type="button">Cancel order</button>}
                   <button className="button ghost small" onClick={() => reorder(order.id)} type="button">Order again</button>
                   {order.status === 'completed' && order.payment_status === 'paid' && (
-                    <a className="button small" href={`/api/orders/${order.id}/receipt`} rel="noreferrer" target="_blank">Download receipt</a>
+                    <button className="button small" disabled={downloadingReceiptId === order.id} onClick={() => downloadOrderReceipt(order.id)} type="button">
+                      {downloadingReceiptId === order.id ? 'Downloading…' : 'Download / print receipt'}
+                    </button>
                   )}
                 </div>
               </article>

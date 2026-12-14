@@ -98,7 +98,10 @@ final class CustomerOriginResolverTest extends TestCase
         $address = $this->address('1102319022', 'Sample Barangay');
         $origin = (new CustomerOriginResolver(new RecordingRoutingProvider, new BarangayBoundaryValidator))->resolve($address);
 
-        $this->assertNull($origin);
+        $this->assertSame('barangay_representative', $origin['basis']);
+        $this->assertTrue($origin['is_approximate']);
+        $this->assertSame(7.435, $origin['latitude']);
+        $this->assertSame(125.8001, $origin['longitude']);
     }
 
     public function test_verified_boundary_accepts_a_pin_inside_visayan_village_and_rejects_one_outside(): void

@@ -522,19 +522,6 @@
   margin-top: 8px;
 }
 
-.address-geocode {
-  display: grid;
-  gap: 9px;
-  margin: 18px 0 10px;
-  padding: 14px;
-  background: var(--cream);
-  border-radius: 9px;
-}
-
-.address-geocode .form-field {
-  margin: 0;
-}
-
 .geocode-results {
   display: grid;
   gap: 7px;
@@ -776,20 +763,6 @@
 
 .geocode-result small {
   color: var(--muted);
-}
-
-.address-pin-card {
-  display: grid;
-  gap: 7px;
-  margin: 10px 0 16px;
-  padding: 13px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-}
-
-.address-pin-card span {
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .checkbox-field {

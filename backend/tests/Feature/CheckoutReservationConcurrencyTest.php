@@ -9,7 +9,7 @@ use App\Services\CheckoutService;
 use App\Services\Routing\LocationRoutingResult;
 use App\Services\Routing\RoutingProvider;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,7 +18,7 @@ require_once __DIR__.'/../Support/require_pgsql_test_database.php';
 
 final class CheckoutReservationConcurrencyTest extends TestCase
 {
-    use DatabaseMigrations;
+    use RefreshDatabase;
 
     public function test_independent_checkout_transactions_cannot_over_reserve_the_same_inventory(): void
     {

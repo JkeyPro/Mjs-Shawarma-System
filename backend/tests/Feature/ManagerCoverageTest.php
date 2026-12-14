@@ -8,7 +8,7 @@ use App\Models\Employee;
 use App\Models\User;
 use App\Services\ManagerDeliveryZoneService;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -17,7 +17,7 @@ require_once __DIR__.'/../Support/require_pgsql_test_database.php';
 
 final class ManagerCoverageTest extends TestCase
 {
-    use DatabaseMigrations;
+    use RefreshDatabase;
 
     public function test_manager_can_manage_zone_and_barangay_coverage(): void
     {
@@ -37,7 +37,10 @@ final class ManagerCoverageTest extends TestCase
         $zoneId = (int) DB::table('delivery_zones')->where('name', 'North Zone')->value('id');
         $this->getJson('/api/manager/delivery-zones')
             ->assertOk()
-            ->assertJsonPath('barangays.0.active_delivery_zone_id', $zoneId);
+            ->assertJsonFragment([
+                'id' => $barangayId,
+                'active_delivery_zone_id' => $zoneId,
+            ]);
         $this->assertDatabaseHas('active_delivery_zone_barangays', [
             'barangay_id' => $barangayId,
             'delivery_zone_id' => $zoneId,

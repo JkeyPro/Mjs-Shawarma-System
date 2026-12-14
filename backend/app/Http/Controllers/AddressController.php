@@ -56,6 +56,7 @@ class AddressController extends Controller
 
         $validated = $request->validate([
             'label' => ['nullable', 'string', 'max:64'],
+            'recipient_full_name' => ['sometimes', 'nullable', 'string', 'max:150'],
             'recipient_mobile_number' => ['required', 'string', 'max:32'],
             'full_address' => ['required', 'string', 'max:5000'],
             'barangay_id' => ['required', 'integer', 'exists:barangays,id'],
@@ -93,7 +94,8 @@ class AddressController extends Controller
             return CustomerAddress::create([
                 'customer_profile_id' => $profile->id,
                 'label' => $validated['label'] ?? null,
-                'recipient_full_name' => trim($profile->full_name),
+                'recipient_full_name' => trim((string) ($validated['recipient_full_name'] ?? ''))
+                    ?: trim($profile->full_name),
                 'recipient_mobile_number' => trim($validated['recipient_mobile_number']),
                 'full_address' => trim($validated['full_address']),
                 'barangay_id' => $barangay->id,
@@ -118,6 +120,7 @@ class AddressController extends Controller
 
         $validated = $request->validate([
             'label' => ['nullable', 'string', 'max:64'],
+            'recipient_full_name' => ['sometimes', 'nullable', 'string', 'max:150'],
             'recipient_mobile_number' => ['required', 'string', 'max:32'],
             'full_address' => ['required', 'string', 'max:5000'],
             'barangay_id' => ['required', 'integer', 'exists:barangays,id'],
@@ -150,7 +153,8 @@ class AddressController extends Controller
 
             $address->update([
                 'label' => $validated['label'] ?? null,
-                'recipient_full_name' => trim($profile->full_name),
+                'recipient_full_name' => trim((string) ($validated['recipient_full_name'] ?? ''))
+                    ?: trim($profile->full_name),
                 'recipient_mobile_number' => trim($validated['recipient_mobile_number']),
                 'full_address' => trim($validated['full_address']),
                 'barangay_id' => $barangay->id,
