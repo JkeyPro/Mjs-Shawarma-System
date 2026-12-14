@@ -303,6 +303,8 @@ export default function PosTerminalPage() {
         <PosOrderConfirmationModal
           busy={busy}
           cashReceived={cashReceived}
+          cartItems={cartItems}
+          onChangeQuantity={changeQuantity}
           onCashReceivedChange={setCashReceived}
           onClose={() => { if (!busy) setConfirmationOpen(false) }}
           onConfirm={async () => {
@@ -322,7 +324,7 @@ export default function PosTerminalPage() {
   )
 }
 
-function PosOrderConfirmationModal({ busy, cashReceived, onCashReceivedChange, onClose, onConfirm, paymentMethod, total }) {
+function PosOrderConfirmationModal({ busy, cashReceived, cartItems, onChangeQuantity, onCashReceivedChange, onClose, onConfirm, paymentMethod, total }) {
   const received = Number(cashReceived)
   const change = Math.max(0, received - total)
   const cashValid = paymentMethod !== 'cash' || (Number.isFinite(received) && received >= total)
@@ -333,6 +335,31 @@ function PosOrderConfirmationModal({ busy, cashReceived, onCashReceivedChange, o
         <div className="pos-confirmation-header">
           <div><p className="eyebrow">POS CHECKOUT</p><h2 id="pos-confirmation-title">Order Confirmation</h2></div>
           <button aria-label="Close order confirmation" className="icon-button" disabled={busy} onClick={onClose} type="button">×</button>
+        </div>
+        <div className="pos-confirmation-items">
+          <div className="pos-confirmation-items-heading">
+            <strong>Items in this order</strong>
+            <span className="small-text muted">{cartItems.length} {cartItems.length === 1 ? 'product' : 'products'}</span>
+          </div>
+          {!cartItems.length && <p className="small-text muted">No products selected. Close this window and add a product first.</p>}
+          {cartItems.map(({ product, quantity }) => (
+            <div className="pos-confirmation-item" key={product.id}>
+              {product.image_path
+                ? <img className="pos-confirmation-item-image" src={productImageUrl(product.image_path)} alt="" />
+                : <div className="pos-confirmation-item-image pos-product-mini" aria-hidden="true">MJ</div>}
+              <div className="pos-confirmation-item-copy">
+                <strong>{product.name}</strong>
+                <span className="small-text muted">{peso.format(Number(product.base_price))} each</span>
+              </div>
+              <div className="pos-confirmation-item-controls">
+                <button aria-label={`Remove one ${product.name}`} className="quantity-button" disabled={busy} onClick={() => onChangeQuantity(product, -1)} title={`Remove one ${product.name}`} type="button"><Minus aria-hidden="true" size={15} strokeWidth={2} /></button>
+                <strong aria-label={`${quantity} ${product.name}`}>{quantity}</strong>
+                <button aria-label={`Add one ${product.name}`} className="quantity-button" disabled={busy} onClick={() => onChangeQuantity(product, 1)} title={`Add one ${product.name}`} type="button"><Plus aria-hidden="true" size={15} strokeWidth={2} /></button>
+              </div>
+              <strong className="pos-confirmation-item-total">{peso.format(Number(product.base_price) * quantity)}</strong>
+              <button aria-label={`Remove ${product.name} from order`} className="text-button pos-confirmation-remove" disabled={busy} onClick={() => onChangeQuantity(product, -quantity)} type="button">Remove</button>
+            </div>
+          ))}
         </div>
         <div className="pos-confirmation-summary"><span>Total amount</span><strong>{peso.format(total)}</strong></div>
         {paymentMethod === 'cash' ? (
@@ -354,7 +381,7 @@ function PosOrderConfirmationModal({ busy, cashReceived, onCashReceivedChange, o
         ) : (
           <p className="small-text muted">Manual GCash payment will be submitted for verification after the order is created.</p>
         )}
-        <div className="pos-confirmation-actions"><button className="button ghost" disabled={busy} onClick={onClose} type="button">Cancel</button><button className="button" disabled={busy || !cashValid} onClick={onConfirm} type="button">{busy ? 'Creating…' : 'Confirm order'}</button></div>
+        <div className="pos-confirmation-actions"><button className="button ghost" disabled={busy} onClick={onClose} type="button">Cancel</button><button className="button" disabled={busy || !cartItems.length || !cashValid} onClick={onConfirm} type="button">{busy ? 'Creating…' : 'Confirm order'}</button></div>
       </section>
     </div>
   )

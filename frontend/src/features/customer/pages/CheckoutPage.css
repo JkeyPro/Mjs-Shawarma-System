@@ -322,6 +322,27 @@
   background: #fff;
 }
 
+.checkout-address-map-section {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: #fff;
+}
+
+.checkout-address-map-section strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.checkout-address-map-section strong span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
 .checkout-map-search-row {
   display: flex;
   gap: 8px;

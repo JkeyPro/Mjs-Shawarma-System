@@ -22,7 +22,7 @@ export default function CheckoutPage({ onNavigate }) {
   const [gcashInstructions, setGcashInstructions] = useState(null)
   const [selectedAddressId, setSelectedAddressId] = useState('')
   const [quoteResult, setQuoteResult] = useState(null)
-  const [selectedLocationId, setSelectedLocationId] = useState('')
+  const [selectedInventoryAccountId, setSelectedInventoryAccountId] = useState('')
   const quote = quoteResult?.addressId === selectedAddressId ? quoteResult.data : null
   const [paymentMethod, setPaymentMethod] = useState('cod')
   const [error, setError] = useState('')
@@ -78,16 +78,21 @@ export default function CheckoutPage({ onNavigate }) {
         if (active) {
           setQuoteResult({ addressId: selectedAddressId, data: data.quote })
           const options = data.quote.eligible_locations ?? []
-          setSelectedLocationId((current) => options.some((option) => String(option.location_id) === current)
+          setSelectedInventoryAccountId((current) => options.some((option) => String(option.inventory_account_id) === current)
             ? current
-            : String(options[0]?.location_id ?? ''))
+            : String(options[0]?.inventory_account_id ?? ''))
           setError('')
         }
       })
       .catch((requestError) => {
         if (active) {
           setQuoteResult({ addressId: selectedAddressId, data: null })
-          setError(requestError.response?.data?.message ?? 'An order total could not be calculated.')
+          setSelectedInventoryAccountId('')
+          setError(
+            requestError.response?.data?.message
+            ?? Object.values(requestError.response?.data?.errors ?? {})[0]?.[0]
+            ?? 'An order total could not be calculated.',
+          )
         }
       })
     return () => { active = false }
@@ -104,7 +109,7 @@ export default function CheckoutPage({ onNavigate }) {
       setError('Choose an available payment method before placing your order.')
       return
     }
-    if (!selectedLocationId || !quote?.can_submit) {
+    if (!selectedInventoryAccountId || !quote?.can_submit) {
       setError('Review your delivery option and order total before placing your order.')
       return
     }
@@ -115,7 +120,7 @@ export default function CheckoutPage({ onNavigate }) {
       await api.post('/checkout', {
         address_id: Number(selectedAddressId),
         payment_method: paymentMethod,
-        selected_location_id: Number(selectedLocationId),
+        selected_inventory_account_id: Number(selectedInventoryAccountId),
       })
       setCart((current) => current ? { ...current, items: [] } : current)
       announceCartUpdated({ itemCount: 0 })
@@ -162,17 +167,22 @@ export default function CheckoutPage({ onNavigate }) {
                 <button className="button ghost small checkout-change-address" onClick={() => setAddressModalOpen(true)} type="button">Change</button>
               </div>
             ) : (
-              <div className="checkout-select-address-prompt"><span>Add a confirmed Tagum City delivery address to see available options.</span><button className="button small" onClick={() => setAddressModalOpen(true)} type="button">Choose address</button></div>
+              <div className="checkout-select-address-prompt"><span>Add a Tagum City delivery address to see available options.</span><button className="button small" onClick={() => setAddressModalOpen(true)} type="button">Choose address</button></div>
             )}
-          </section>
-          <section className="panel panel-pad">
-            <div className="row"><h2>Fulfillment option</h2><span className="small-text muted">Recommended by road distance</span></div>
+            <div className="row">
+              <span className="small-text muted">
+                {quote?.distance_is_approximate
+                  ? 'Recommended by approximate road distance from your barangay'
+                  : 'Recommended by road distance'}
+              </span>
+            </div>
+            {quote?.distance_is_approximate && <p className="small-text muted" role="status">Distances are approximate because this address has no exact map pin.</p>}
             {!quote?.eligible_locations?.length
               ? <p className="muted">Available options will appear after your address and cart are checked.</p>
               : <div className="fulfillment-options">
                 {quote.eligible_locations.map((option, index) => (
-                  <label className={`fulfillment-choice ${String(option.location_id) === selectedLocationId ? 'selected' : ''}`} key={`${option.location_id}-${option.mobile_cart_id ?? 'branch'}`}>
-                    <input checked={String(option.location_id) === selectedLocationId} name="fulfillment_location" onChange={() => setSelectedLocationId(String(option.location_id))} type="radio" />
+                  <label className={`fulfillment-choice ${String(option.inventory_account_id) === selectedInventoryAccountId ? 'selected' : ''}`} key={option.inventory_account_id}>
+                    <input checked={String(option.inventory_account_id) === selectedInventoryAccountId} name="fulfillment_location" onChange={() => setSelectedInventoryAccountId(String(option.inventory_account_id))} type="radio" />
                     <span>
                       <strong>{index === 0 ? 'Recommended · ' : ''}{option.mobile_cart_code || option.location_name}</strong><br />
                       <small className="muted">{option.mobile_cart_code ? `${option.location_name} · ` : ''}{option.distance_label}</small>
@@ -202,7 +212,7 @@ export default function CheckoutPage({ onNavigate }) {
         <aside className="panel panel-pad order-summary">
           <h2>Total</h2>
           <SummaryRow label="Food subtotal" value={quote?.food_subtotal} />
-          {selectedLocationId && quote?.eligible_locations?.some((option) => String(option.location_id) === selectedLocationId) && (
+          {selectedInventoryAccountId && quote?.eligible_locations?.some((option) => String(option.inventory_account_id) === selectedInventoryAccountId) && (
             <>
               <SummaryRow label="Delivery fee" value={quote?.delivery_fee} />
               <hr className="divider" />
@@ -213,7 +223,7 @@ export default function CheckoutPage({ onNavigate }) {
           {quote && !quote.minimum_order_met && <p className="form-error">The eligible food subtotal does not meet the minimum order amount.</p>}
           {quote && quote.eligible_location_count === 0 && <p className="form-error">No active location currently has enough ingredients for this order.</p>}
           {paymentMethod === 'gcash' && <p className="small-text muted">No payment is processed by this website. After checkout, submit your payment reference and proof from your order history.</p>}
-          <button aria-busy={busy} className="button block" disabled={!quote?.can_submit || !selectedLocationId || !selectedAddressId || busy || (paymentMethod === 'gcash' && !gcashInstructions?.configured)} onClick={submitOrder} type="button">
+          <button aria-busy={busy} className="button block" disabled={!quote?.can_submit || !selectedInventoryAccountId || !selectedAddressId || busy || (paymentMethod === 'gcash' && !gcashInstructions?.configured)} onClick={submitOrder} type="button">
             {busy ? 'Submitting…' : 'Place order'}
           </button>
         </aside>

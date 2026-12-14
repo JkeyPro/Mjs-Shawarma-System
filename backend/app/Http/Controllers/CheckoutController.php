@@ -31,6 +31,7 @@ class CheckoutController extends Controller
         $validated = $request->validate([
             'address_id' => ['required', 'integer'],
             'payment_method' => ['required', 'string', 'in:cod,gcash'],
+            'selected_inventory_account_id' => ['sometimes', 'integer', 'min:1'],
             'selected_location_id' => ['sometimes', 'integer'],
             'manager_override_location_id' => ['sometimes', 'integer'],
         ]);
@@ -55,6 +56,9 @@ class CheckoutController extends Controller
                 ? (int) $validated['manager_override_location_id']
                 : null,
             managerOverrideEmployeeId: $managerOverrideEmployeeId,
+            customerSelectedInventoryAccountId: isset($validated['selected_inventory_account_id'])
+                ? (int) $validated['selected_inventory_account_id']
+                : null,
         );
 
         return response()->json([

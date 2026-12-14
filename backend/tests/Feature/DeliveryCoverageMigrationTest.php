@@ -350,6 +350,12 @@ final class DeliveryCoverageMigrationTest extends TestCase
 
     private function createBarangay(string $name): int
     {
+        if ($name === 'San Isidro') {
+            return (int) DB::table('barangays')
+                ->where('code', '1102319019')
+                ->value('id');
+        }
+
         return (int) DB::table('barangays')->insertGetId([
             'name' => $name,
             'code' => null,

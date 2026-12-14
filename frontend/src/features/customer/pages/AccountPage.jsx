@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { History, MapPin, Search, UserRound } from 'lucide-react'
+import { History, MapPin, UserRound } from 'lucide-react'
 import { api } from '../../../api/client.js'
 import { useAuth } from '../../../auth/useAuth.js'
 
@@ -12,8 +12,9 @@ const emptyAddress = {
   barangay_id: '',
   landmark: '',
   delivery_instructions: '',
-  latitude: '',
-  longitude: '',
+  latitude: null,
+  longitude: null,
+  map_pin_confirmed: false,
   is_default: false,
 }
 
@@ -28,10 +29,6 @@ export default function AccountPage({ onNavigate }) {
   const [barangays, setBarangays] = useState([])
   const [form, setForm] = useState(emptyAddress)
   const [editingAddressId, setEditingAddressId] = useState(null)
-  const [geocodeText, setGeocodeText] = useState('')
-  const [geocodeResults, setGeocodeResults] = useState([])
-  const [selectedPin, setSelectedPin] = useState(null)
-  const [pinConfirmed, setPinConfirmed] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -109,54 +106,28 @@ export default function AccountPage({ onNavigate }) {
       barangay_id: String(address.barangay_id),
       landmark: address.landmark ?? '',
       delivery_instructions: address.delivery_instructions ?? '',
-      latitude: address.latitude ?? '',
-      longitude: address.longitude ?? '',
+      latitude: address.latitude ?? null,
+      longitude: address.longitude ?? null,
       is_default: address.is_default,
     })
-    setGeocodeText('')
-    setGeocodeResults([])
-    setSelectedPin(address.latitude && address.longitude
-      ? { lat: Number(address.latitude), lon: Number(address.longitude), formatted: 'Previously confirmed delivery pin' }
-      : null)
-    setPinConfirmed(Boolean(address.map_pin_confirmed_at))
+    setForm((current) => ({ ...current, map_pin_confirmed: Boolean(address.map_pin_confirmed_at) }))
   }
 
   const resetAddressForm = () => {
     setForm(emptyAddress)
     setEditingAddressId(null)
-    setGeocodeText('')
-    setGeocodeResults([])
-    setSelectedPin(null)
-    setPinConfirmed(false)
   }
 
   const updateAddressField = (event) => {
     const { name, value, type, checked } = event.target
     setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
     if (name === 'full_address' || name === 'barangay_id') {
-      setSelectedPin(null)
-      setPinConfirmed(false)
-    }
-  }
-
-  const searchAddress = async (event) => {
-    event?.preventDefault()
-    setError('')
-    try {
-      const { data } = await api.post('/addresses/geocode', { text: geocodeText || form.full_address })
-      setGeocodeResults(data.results)
-      if (!data.results.length) setError('No matching map locations were found. Try a more specific address.')
-    } catch (requestError) {
-      setError(requestError.response?.data?.message ?? 'The address could not be geocoded.')
+      setForm((current) => ({ ...current, latitude: null, longitude: null, map_pin_confirmed: false }))
     }
   }
 
   const saveAddress = async (event) => {
     event.preventDefault()
-    if (!selectedPin || !pinConfirmed) {
-      setError('Select and confirm the geocoded map pin before saving this address.')
-      return
-    }
     setBusy(true)
     setError('')
     setMessage('')
@@ -164,9 +135,6 @@ export default function AccountPage({ onNavigate }) {
       const payload = {
         ...form,
         barangay_id: Number(form.barangay_id),
-        latitude: selectedPin.lat,
-        longitude: selectedPin.lon,
-        map_pin_confirmed: true,
       }
       if (editingAddressId) {
         await api.put(`/addresses/${editingAddressId}`, payload)
@@ -251,32 +219,7 @@ export default function AccountPage({ onNavigate }) {
                 <div className="form-field"><label htmlFor="delivery-instructions">Delivery instructions (optional)</label><textarea className="textarea" id="delivery-instructions" name="delivery_instructions" onChange={updateAddressField} value={form.delivery_instructions} /></div>
                 <label className="checkbox-field"><input checked={form.is_default} name="is_default" onChange={updateAddressField} type="checkbox" /> Set as my default address</label>
 
-                <div className="address-geocode">
-                  <label className="form-field" htmlFor="geocode-query">Find the delivery map pin</label>
-                  <input className="input" id="geocode-query" onChange={(event) => setGeocodeText(event.target.value)} placeholder="Search using your full address" value={geocodeText} />
-                  <button className="button ghost small" onClick={searchAddress} type="button">
-                    <Search aria-hidden="true" size={16} strokeWidth={1.9} />Search map locations
-                  </button>
-                </div>
-                {!!geocodeResults.length && (
-                  <div className="geocode-results" role="group" aria-label="Geocoded map locations">
-                    {geocodeResults.map((result, index) => (
-                      <button className="geocode-result" key={`${result.place_id ?? 'pin'}-${index}`} onClick={() => { setSelectedPin(result); setPinConfirmed(false); setForm((current) => ({ ...current, latitude: result.lat, longitude: result.lon })) }} type="button">
-                        <strong>{result.formatted || 'Map location'}</strong><small>{result.lat}, {result.lon}</small>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {selectedPin && (
-                  <div className="address-pin-card">
-                    <strong>{selectedPin.formatted}</strong>
-                    <span>Map pin: {selectedPin.lat}, {selectedPin.lon}</span>
-                    <button className={`button small ${pinConfirmed ? 'yellow' : 'ghost'}`} onClick={() => setPinConfirmed(true)} type="button">
-                      {pinConfirmed ? 'Map pin confirmed' : 'Confirm this map pin'}
-                    </button>
-                  </div>
-                )}
-                <button className="button" disabled={busy || !pinConfirmed} type="submit">{busy ? 'Saving...' : editingAddressId ? 'Save address changes' : 'Save address'}</button>
+                <button className="button" disabled={busy} type="submit">{busy ? 'Saving...' : editingAddressId ? 'Save address changes' : 'Save address'}</button>
                 {editingAddressId && <button className="button ghost address-cancel" onClick={resetAddressForm} type="button">Stop editing</button>}
               </form>
             </div>

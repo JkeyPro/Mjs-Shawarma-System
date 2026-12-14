@@ -37,7 +37,10 @@ final class ManagerCoverageTest extends TestCase
         $zoneId = (int) DB::table('delivery_zones')->where('name', 'North Zone')->value('id');
         $this->getJson('/api/manager/delivery-zones')
             ->assertOk()
-            ->assertJsonPath('barangays.0.active_delivery_zone_id', $zoneId);
+            ->assertJsonFragment([
+                'id' => $barangayId,
+                'active_delivery_zone_id' => $zoneId,
+            ]);
         $this->assertDatabaseHas('active_delivery_zone_barangays', [
             'barangay_id' => $barangayId,
             'delivery_zone_id' => $zoneId,

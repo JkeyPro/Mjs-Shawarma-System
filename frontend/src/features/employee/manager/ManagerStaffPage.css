@@ -1,0 +1,223 @@
+.manager-staff-page {
+  width: min(100%, 1180px);
+  margin: 0 auto;
+}
+
+.manager-staff-page > .manager-page-head {
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.manager-staff-page > .manager-page-head h2 {
+  margin-bottom: 5px;
+}
+
+.manager-staff-note {
+  max-width: 980px;
+  margin: 0 0 22px;
+  padding: 14px 16px;
+  border: 1px solid #e2eadf;
+  border-radius: 12px;
+  color: #4e6252;
+  background: #f5faf2;
+  line-height: 1.55;
+}
+
+.manager-staff-create {
+  display: block;
+  margin: 0;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--cream);
+}
+
+.manager-staff-create h3 {
+  margin-bottom: 16px;
+}
+
+.manager-staff-create-form {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+}
+
+.manager-staff-create-form > label {
+  grid-column: span 3;
+  min-width: 0;
+}
+
+.manager-staff-create-form > label:nth-of-type(5),
+.manager-staff-create-form > label:nth-of-type(6),
+.manager-staff-create-form > label:nth-of-type(7) {
+  grid-column: span 4;
+}
+
+.manager-staff-create-form .input,
+.manager-staff-create-form .select {
+  min-width: 0;
+}
+
+.manager-staff-submit {
+  grid-column: span 3;
+  min-height: 46px;
+  white-space: nowrap;
+}
+
+.manager-staff-list {
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.manager-staff-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 14px;
+  box-shadow: 0 5px 18px rgb(52 32 19 / 4%);
+}
+
+.manager-staff-card-head {
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.manager-staff-identity {
+  min-width: 0;
+}
+
+.manager-staff-identity strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.manager-staff-identity p {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.manager-staff-meta {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.manager-staff-actions,
+.manager-staff-assignment-controls {
+  justify-content: flex-start;
+  margin-top: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.manager-staff-actions .select,
+.manager-staff-assignment-controls .select {
+  flex: 0 1 220px;
+  min-width: 190px;
+}
+
+.manager-staff-actions .button,
+.manager-staff-assignment-controls .button {
+  min-height: 42px;
+}
+
+.manager-staff-card details {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.manager-staff-card summary {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.manager-staff-card details p {
+  margin: 10px 0 0;
+  line-height: 1.55;
+}
+
+.manager-staff-assignments {
+  gap: 0;
+  margin: 0;
+}
+
+.manager-staff-assignment {
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  line-height: 1.5;
+}
+
+.manager-staff-assignment > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .manager-staff-create-form > label,
+  .manager-staff-create-form > label:nth-of-type(5),
+  .manager-staff-create-form > label:nth-of-type(6),
+  .manager-staff-create-form > label:nth-of-type(7) {
+    grid-column: span 6;
+  }
+
+  .manager-staff-submit {
+    grid-column: span 6;
+  }
+}
+
+@media (max-width: 600px) {
+  .manager-staff-page {
+    padding: 16px;
+  }
+
+  .manager-staff-page > .manager-page-head {
+    align-items: stretch;
+  }
+
+  .manager-staff-page > .manager-page-head .button {
+    width: 100%;
+  }
+
+  .manager-staff-create {
+    padding: 16px;
+  }
+
+  .manager-staff-create-form > label,
+  .manager-staff-create-form > label:nth-of-type(5),
+  .manager-staff-create-form > label:nth-of-type(6),
+  .manager-staff-create-form > label:nth-of-type(7),
+  .manager-staff-submit {
+    grid-column: 1 / -1;
+  }
+
+  .manager-staff-card {
+    padding: 16px;
+  }
+
+  .manager-staff-card-head,
+  .manager-staff-assignment {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .manager-staff-card-head .pill {
+    align-self: flex-start;
+  }
+
+  .manager-staff-actions,
+  .manager-staff-assignment-controls {
+    align-items: stretch;
+  }
+
+  .manager-staff-actions .select,
+  .manager-staff-assignment-controls .select,
+  .manager-staff-actions .button,
+  .manager-staff-assignment-controls .button {
+    width: 100%;
+    flex-basis: 100%;
+  }
+}

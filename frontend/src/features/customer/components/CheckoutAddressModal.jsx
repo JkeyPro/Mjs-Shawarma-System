@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, MapPin, Search, Star, X } from 'lucide-react'
 import { api } from '../../../api/client.js'
+import TagumMapPicker from '../../employee/manager/TagumMapPicker.jsx'
 
 const emptyDraft = (mobileNumber = '') => ({
   label: '',
@@ -11,6 +12,9 @@ const emptyDraft = (mobileNumber = '') => ({
   barangayId: '',
   landmark: '',
   instructions: '',
+  latitude: '',
+  longitude: '',
+  mapPinConfirmed: false,
   isDefault: false,
 })
 
@@ -78,6 +82,9 @@ export default function CheckoutAddressModal({
         barangay_id: Number(draft.barangayId),
         landmark: draft.landmark.trim() || null,
         delivery_instructions: draft.instructions.trim() || null,
+         latitude: draft.latitude ? Number(draft.latitude) : null,
+         longitude: draft.longitude ? Number(draft.longitude) : null,
+         map_pin_confirmed: draft.mapPinConfirmed,
         is_default: draft.isDefault,
       }
       const { data } = await api.post('/addresses', payload)
@@ -180,6 +187,24 @@ export default function CheckoutAddressModal({
               <label>Province<input className="input" readOnly value="Davao del Norte" /></label>
               <label>Landmark <span>(optional)</span><input className="input" onChange={(event) => updateDraft('landmark', event.target.value)} value={draft.landmark} /></label>
               <label className="checkout-address-wide">Delivery instructions <span>(optional)</span><textarea className="textarea" onChange={(event) => updateDraft('instructions', event.target.value)} rows="2" value={draft.instructions} /></label>
+            </div>
+
+            <div className="checkout-address-map-section">
+              <div>
+                <strong>Exact map pin <span>(optional)</span></strong>
+                <p className="small-text muted">A pin improves routing accuracy. Without one, checkout uses the verified representative point for your barangay when available.</p>
+              </div>
+              <TagumMapPicker
+                latitude={draft.latitude}
+                longitude={draft.longitude}
+                onPin={({ lat, lon }) => setDraft((current) => ({
+                  ...current,
+                  latitude: String(lat),
+                  longitude: String(lon),
+                  mapPinConfirmed: true,
+                }))}
+              />
+              {draft.latitude && <p className="small-text muted" role="status">Map pin selected: {draft.latitude}, {draft.longitude}</p>}
             </div>
 
             <label className="checkout-set-default"><input checked={draft.isDefault} onChange={(event) => updateDraft('isDefault', event.target.checked)} type="checkbox" />Set as my default address</label>

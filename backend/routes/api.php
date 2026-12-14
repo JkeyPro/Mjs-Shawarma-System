@@ -3,12 +3,12 @@
 use App\Http\Controllers\AddressController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
+use App\Http\Controllers\CashierPreparationController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\CustomerOrderController;
 use App\Http\Controllers\CustomerProfileController;
 use App\Http\Controllers\DeliveryController;
-use App\Http\Controllers\CashierPreparationController;
 use App\Http\Controllers\ManagerCoverageController;
 use App\Http\Controllers\ManagerInventoryController;
 use App\Http\Controllers\ManagerLocationController;
@@ -76,8 +76,12 @@ Route::middleware(['auth:sanctum', 'account.session'])->group(function (): void 
     Route::post('/manager/inventory/transfers', [ManagerInventoryController::class, 'transfer']);
     Route::post('/manager/inventory/adjustments', [ManagerInventoryController::class, 'adjustCount']);
     Route::get('/manager/products', [ManagerProductCatalogController::class, 'index']);
+    Route::get('/manager/products/export', [ManagerProductCatalogController::class, 'export']);
+    Route::post('/manager/products/import', [ManagerProductCatalogController::class, 'import']);
     Route::post('/manager/products', [ManagerProductCatalogController::class, 'store']);
     Route::put('/manager/products/{product}', [ManagerProductCatalogController::class, 'update'])
+        ->whereNumber('product');
+    Route::delete('/manager/products/{product}', [ManagerProductCatalogController::class, 'destroy'])
         ->whereNumber('product');
     Route::post('/manager/product-categories', [ManagerProductCatalogController::class, 'storeCategory']);
     Route::post('/manager/ingredients', [ManagerProductCatalogController::class, 'storeIngredient']);

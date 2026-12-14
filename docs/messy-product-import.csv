@@ -1,0 +1,10 @@
+﻿SKU,Name,Description,base_price,category,ingredient_codes,is_active,is_available,unexpected_column
+MESSY-001,Garlic Chicken Wrap,"Has commas, quotes, and extra text",PHP 120.00,Shawarma,"CHICKEN;PITA;GARLIC-SAUCE",yes,1,ignored safely
+bad sku,Invalid SKU row,This row should be skipped,₱99.00,Shawarma,CHICKEN,true,true,skip me
+MESSY-002,Unknown Ingredient Row,,100.50,Shawarma,"DOES-NOT-EXIST",true,false,unknown ingredient
+
+MESSY-003,Missing Ingredient Row,No recipe codes here,80,, ,active,available,missing required value
+MESSY-004,Comma Decimal Price,Uses a comma decimal,"95,50",Sides,POTATO|SALT,TRUE,YES,pipe-separated ingredients
+MESSY-005,Unknown Category,Category should be reported,110,NotARealCategory,CHICKEN,false,no,unknown category
+MESSY-006,Extra Columns,"The importer ignores columns after the known fields",125,Shawarma,"CHICKEN;PITA",1,0,one,two,three
+"MESSY-007","Quoted Product","Quoted fields are supported","PHP 130.00","Shawarma","CHICKEN;PITA;GARLIC-SAUCE","true","false","quoted values"

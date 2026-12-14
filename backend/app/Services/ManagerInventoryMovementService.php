@@ -104,14 +104,15 @@ final class ManagerInventoryMovementService
             $targetAccount = $accounts[$targetAccountId];
             if ($targetAccount->mobile_cart_id !== null) {
                 $sourceAccount = $accounts[$sourceAccountId];
-                $sourceLocationType = $sourceAccount->location_id === null
+                $sourceLocation = $sourceAccount->location_id === null
                     ? null
                     : DB::table('locations')
                         ->where('id', $sourceAccount->location_id)
-                        ->value('location_type');
-                if ($sourceLocationType !== 'permanent_branch') {
+                        ->first(['location_type', 'status']);
+                if ($sourceLocation?->location_type !== 'permanent_branch'
+                    || $sourceLocation?->status !== 'active') {
                     throw ValidationException::withMessages([
-                        'source_inventory_account_id' => 'Mobile carts must be restocked from a permanent branch inventory account.',
+                        'source_inventory_account_id' => 'Mobile carts must be restocked from an active permanent branch inventory account.',
                     ]);
                 }
             }

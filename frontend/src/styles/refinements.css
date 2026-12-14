@@ -2347,6 +2347,20 @@ html {
   animation: modal-rise .2s ease-out;
 }
 
+.schedule-modal {
+  width: min(560px, 100%);
+}
+
+.schedule-form {
+  display: grid;
+  gap: 14px;
+}
+
+.schedule-form .manager-action-buttons {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
 .manager-modal-head {
   display: flex;
   align-items: flex-start;
@@ -2483,6 +2497,10 @@ html {
 
   .manager-modal {
     padding: 16px;
+  }
+
+  .schedule-modal {
+    max-height: min(92vh, 680px);
   }
 }
 
@@ -2669,14 +2687,14 @@ html {
 
 .cashier-line-chart svg {
   display: block;
-  height: 190px;
+  height: 250px;
   overflow: visible;
   width: 100%;
 }
 
 .chart-grid-line {
-  stroke: var(--line, #e7ddd5);
-  stroke-dasharray: 1 2;
+  stroke: #e3e3e3;
+  stroke-dasharray: 1.2 2.2;
   vector-effect: non-scaling-stroke;
 }
 
@@ -2684,12 +2702,37 @@ html {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.8;
+  stroke-width: 2.5;
   vector-effect: non-scaling-stroke;
 }
 
 .chart-line.total { stroke: var(--red, #ef0000); }
 .chart-line.completed { stroke: #e0a400; }
+.cashier-sales-line { stroke: #ed0808; }
+.cashier-sales-area { pointer-events: none; }
+
+.cashier-sales-point {
+  fill: #fff;
+  stroke: #ed0808;
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+
+.cashier-sales-point.current,
+.cashier-sales-point.peak {
+  fill: #ed0808;
+  stroke: #1f1b19;
+  stroke-width: 1.8;
+}
+
+.cashier-live-badge {
+  background: #d9f5e4;
+  border-radius: 999px;
+  color: #087a3d;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 6px 11px;
+}
 
 .chart-legend {
   display: flex;
@@ -2717,9 +2760,10 @@ html {
 .chart-labels {
   display: grid;
   font-size: 11px;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(24, minmax(0, 1fr));
   margin-top: 5px;
   text-align: center;
+  white-space: nowrap;
 }
 
 @media (max-width: 700px) {
@@ -3073,6 +3117,7 @@ html {
 .receipt-total-row { padding: 4px 0; color: #756a64; }
 .receipt-grand-total { margin-top: 6px; color: #1f1713; font-size: 15px; }
 .receipt-grand-total strong:last-child { color: #ed0808; }
+.receipt-change-row { color: #11864b; }
 .receipt-thanks { margin-top: 24px !important; color: #50433d; font-size: 11px; line-height: 1.6; }
 .receipt-thanks span { color: #978b84; font-size: 10px; }
 
@@ -3106,6 +3151,88 @@ html {
 
 .pos-confirmation-header { margin-bottom: 22px; }
 .pos-confirmation-header h2 { margin: 0; }
+.pos-confirmation-items {
+  display: grid;
+  gap: 10px;
+  max-height: min(35vh, 290px);
+  margin-bottom: 18px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.pos-confirmation-items-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 2px;
+}
+.pos-confirmation-item {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px 10px;
+  padding: 10px;
+  border: 1px solid #eee2d6;
+  border-radius: 11px;
+  background: #fffaf4;
+}
+.pos-confirmation-item-image {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--yellow-soft);
+}
+.pos-confirmation-item-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.pos-confirmation-item-copy strong,
+.pos-confirmation-item-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pos-confirmation-item-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.quantity-button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #dfd3c5;
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+}
+.quantity-button:hover:not(:disabled) {
+  border-color: var(--red);
+  color: var(--red);
+}
+.quantity-button:disabled,
+.pos-confirmation-remove:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.pos-confirmation-item-total {
+  min-width: 74px;
+  text-align: right;
+  color: var(--red, #ed0808);
+  font-size: 13px;
+}
+.pos-confirmation-remove {
+  grid-column: 2 / -1;
+  justify-self: end;
+  min-height: 24px;
+  padding: 0;
+  font-size: 11px;
+}
 .pos-confirmation-summary { padding: 16px; margin-bottom: 18px; border-radius: 12px; background: #fff7df; }
 .pos-confirmation-summary strong { color: var(--red, #ed0808); font-size: 22px; }
 .pos-cash-input { margin-top: 7px; font-size: 20px; }
@@ -3114,8 +3241,138 @@ html {
 .pos-change-row strong.is-invalid { color: var(--red, #ed0808); font-size: 14px; }
 .pos-confirmation-actions { justify-content: flex-end; }
 
+@media (max-width: 560px) {
+  .pos-confirmation-backdrop { padding: 10px; }
+  .pos-confirmation-modal { max-height: 94vh; overflow-y: auto; padding: 18px; }
+  .pos-confirmation-item { grid-template-columns: 38px minmax(0, 1fr) auto; }
+  .pos-confirmation-item-image { width: 38px; height: 38px; }
+  .pos-confirmation-item-total { grid-column: 2; min-width: 0; text-align: left; }
+  .pos-confirmation-remove { grid-column: 3; grid-row: 2; }
+}
+
 .cashier-receipt-list { display: grid; gap: 12px; }
 .cashier-receipt-record { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; padding: 16px; border: 1px solid #eee2d6; border-radius: 12px; background: #fffaf4; }
 .cashier-receipt-record > div:nth-child(2) { display: flex; align-items: center; gap: 12px; }
 .cashier-receipt-record > p { grid-column: 1 / -1; margin: 0; }
 .cashier-receipt-record > a { justify-self: start; }
+.manager-overview-sales {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 18px;
+}
+
+.manager-overview-cart-filter {
+  display: grid;
+  min-width: min(100%, 260px);
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.manager-overview-date-filter {
+  align-items: end;
+  margin-bottom: 0;
+}
+
+.manager-overview-summary-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.manager-analytics-summary-cards {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.manager-analytics-summary-cards .manager-report-total {
+  font-size: clamp(22px, 2.8vw, 32px);
+}
+
+.manager-report-total.is-positive { color: #168447; }
+.manager-report-total.is-negative { color: #ed0808; }
+
+.manager-overview-sales-chart {
+  display: grid;
+  gap: 12px;
+}
+
+.manager-overview-sales-chart h3 {
+  margin: 0;
+  color: #555;
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+}
+
+.manager-sales-subtitle {
+  margin: 2px 0 0;
+  color: #888;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.manager-sales-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.manager-sales-chart {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+  min-height: 300px;
+  background: #fff;
+}
+
+.manager-sales-axis {
+  stroke: #bdbdbd;
+  stroke-width: 1.5;
+}
+
+.manager-sales-line {
+  stroke: #ed0808;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.manager-sales-point {
+  fill: #fff;
+  stroke: #ed0808;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.manager-sales-point.is-highest,
+.manager-sales-point.is-current {
+  fill: #ed0808;
+  stroke: #2b211e;
+  stroke-width: 2;
+}
+
+.manager-sales-label {
+  fill: #777;
+  font-size: 12px;
+}
+
+.manager-sales-grid-line {
+  stroke: #e8e1dc;
+  stroke-dasharray: 3 5;
+  stroke-width: 1;
+}
+
+.manager-sales-x-label {
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .manager-overview-summary-cards,
+  .manager-analytics-summary-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1050px) {
+  .manager-analytics-summary-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

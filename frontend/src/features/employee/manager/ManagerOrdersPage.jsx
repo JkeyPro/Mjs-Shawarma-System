@@ -1,42 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client.js'
+import { downloadReceipt } from '../../../api/downloadReceipt.js'
 import { apiErrorMessage, localDateTime, peso, statusLabels } from '../pos/posHelpers.js'
-import useDebouncedValue from '../../../hooks/useDebouncedValue.js'
 
-const orderStatuses = [
-  'pending_payment',
-  'confirmed',
-  'preparing',
-  'ready',
-  'out_for_delivery',
-  'delivery_failed',
-  'completed',
-  'cancelled',
-  'expired',
-]
 
 const emptyAction = { orderId: null, type: '', values: {} }
 
 export default function ManagerOrdersPage() {
   const [orders, setOrders] = useState([])
   const [assignmentOptions, setAssignmentOptions] = useState([])
-  const [filters, setFilters] = useState({ status: '', channel: '', payment_status: '', search: '' })
-  const debouncedSearch = useDebouncedValue(filters.search, 300)
+  const [filters, setFilters] = useState({ channel: '', payment_status: '', from: '', to: '' })
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [action, setAction] = useState(emptyAction)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [downloadingReceiptId, setDownloadingReceiptId] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const ordersController = useRef(null)
 
   const loadOrders = useCallback(async () => {
     const params = {}
-    if (filters.status) params.status = filters.status
     if (filters.channel) params.channel = filters.channel
     if (filters.payment_status) params.payment_status = filters.payment_status
-    if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
+    if (filters.from) params.from = filters.from
+    if (filters.to) params.to = filters.to
     params.page = page
     params.per_page = 25
     const controller = new AbortController()
@@ -57,7 +46,7 @@ export default function ManagerOrdersPage() {
         if (!controller.signal.aborted) setLoading(false)
       }
     }
-  }, [debouncedSearch, filters.channel, filters.payment_status, filters.status, page])
+  }, [filters.channel, filters.from, filters.payment_status, filters.to, page])
 
   const updateFilter = (name, value) => {
     ordersController.current?.abort()
@@ -67,13 +56,25 @@ export default function ManagerOrdersPage() {
     setFilters((current) => ({ ...current, [name]: value }))
   }
 
+  const downloadOrderReceipt = async (orderId) => {
+    setDownloadingReceiptId(orderId)
+    setError('')
+    try {
+      await downloadReceipt(orderId)
+    } catch (requestError) {
+      setError(requestError.response?.data?.message ?? 'The receipt could not be downloaded.')
+    } finally {
+      setDownloadingReceiptId(null)
+    }
+  }
+
   useEffect(() => {
     let active = true
     const params = {}
-    if (filters.status) params.status = filters.status
     if (filters.channel) params.channel = filters.channel
     if (filters.payment_status) params.payment_status = filters.payment_status
-    if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
+    if (filters.from) params.from = filters.from
+    if (filters.to) params.to = filters.to
     params.page = page
     params.per_page = 25
     const controller = new AbortController()
@@ -104,7 +105,23 @@ export default function ManagerOrdersPage() {
       active = false
       ordersController.current?.abort()
     }
-  }, [debouncedSearch, filters.channel, filters.payment_status, filters.status, page])
+  }, [filters.channel, filters.from, filters.payment_status, filters.to, page])
+
+  useEffect(() => {
+    let active = true
+    const timer = window.setInterval(() => {
+      loadOrders().catch((requestError) => {
+        if (active && requestError.name !== 'AbortError' && requestError.code !== 'ERR_CANCELED') {
+          setError(apiErrorMessage(requestError, 'Orders could not be refreshed.'))
+        }
+      })
+    }, 3_000)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [loadOrders])
 
   useEffect(() => {
     let active = true
@@ -231,13 +248,6 @@ export default function ManagerOrdersPage() {
       await run(() => api.post(`/payment-attempts/${values.attemptId}/reject`, {
         rejection_reason: reason,
       }), 'GCash attempt rejected.')
-    } else if (type === 'assign-delivery') {
-      await run(() => api.post(`/orders/${orderId}/delivery-attempts`, {
-        contractor_full_name: values.contractor_full_name,
-        contractor_mobile_number: values.contractor_mobile_number,
-        vehicle_type: values.vehicle_type || null,
-        vehicle_plate_number: values.vehicle_plate_number || null,
-      }), 'Contractor assignment recorded.')
     } else if (type === 'delivery-outcome') {
       await run(() => api.post(`/delivery-attempts/${values.attemptId}/outcome`, {
         outcome: values.outcome,
@@ -316,13 +326,6 @@ export default function ManagerOrdersPage() {
         })}
         {reasonField()}
       </>
-    } else if (type === 'assign-delivery') {
-      fields = <>
-        {field('contractor_full_name', 'Contractor full name', { maxLength: 150 })}
-        {field('contractor_mobile_number', 'Contractor mobile number', { maxLength: 32 })}
-        {field('vehicle_type', 'Vehicle type', { maxLength: 64, required: false })}
-        {field('vehicle_plate_number', 'Vehicle plate number', { maxLength: 32, required: false })}
-      </>
     } else if (type === 'delivery-outcome') {
       fields = <>
         <label>
@@ -371,37 +374,35 @@ export default function ManagerOrdersPage() {
     )
   }
 
-  const listLoading = loading || filters.search !== debouncedSearch
+  const listLoading = loading
 
   return (
     <section className="panel panel-pad">
       <div className="row manager-page-head">
         <div>
           <h2>Order operations</h2>
-          <p className="small-text muted">Orders, payment review, delivery attempts, cancellations, and receipts.</p>
+          <p className="small-text muted">Orders, payment review, delivery attempts, cancellations, and receipts. Updates automatically every 3 seconds.</p>
         </div>
         <button className="button ghost small" onClick={refresh} type="button">Refresh</button>
       </div>
       <div className="manager-order-filters">
         <label>
-          Search
+          From date
           <input
             className="input"
-            onChange={(event) => updateFilter('search', event.target.value)}
-            placeholder="Order number or customer"
-            value={filters.search}
+            onChange={(event) => updateFilter('from', event.target.value)}
+            type="date"
+            value={filters.from}
           />
         </label>
         <label>
-          Status
-          <select
-            className="select"
-            onChange={(event) => updateFilter('status', event.target.value)}
-            value={filters.status}
-          >
-            <option value="">All statuses</option>
-            {orderStatuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
-          </select>
+          To date
+          <input
+            className="input"
+            onChange={(event) => updateFilter('to', event.target.value)}
+            type="date"
+            value={filters.to}
+          />
         </label>
         <label>
           Channel
@@ -442,7 +443,6 @@ export default function ManagerOrdersPage() {
         {orders.map((order) => {
           const payment = order.payment
           const attempts = order.delivery_attempts ?? []
-          const currentDelivery = attempts[attempts.length - 1]
           const cashPaidPos = order.order_channel === 'pos' && payment?.method === 'cash'
             && payment.status === 'paid' && order.status === 'confirmed'
           const completedCashReturn = order.order_channel === 'pos' && payment?.method === 'cash'
@@ -600,20 +600,6 @@ export default function ManagerOrdersPage() {
                     Mark ready
                   </button>
                 )}
-                {order.order_channel === 'online'
-                  && ((order.status === 'ready'
-                    && (!currentDelivery || currentDelivery.outcome !== null))
-                    || (order.status === 'delivery_failed'
-                      && attempts.length === 1
-                      && currentDelivery?.outcome === 'failed')) && (
-                    <button
-                      className="button ghost small"
-                      onClick={() => startAction(order.id, 'assign-delivery')}
-                      type="button"
-                    >
-                      {order.status === 'delivery_failed' ? 'Authorize redelivery & assign contractor' : 'Assign contractor'}
-                    </button>
-                )}
                 {order.status === 'out_for_delivery' && payment?.status === 'paid'
                   && !(order.delivery_verifications ?? []).some((verification) => verification.verification_type === 'customer_confirmed') && (
                     <button
@@ -689,14 +675,14 @@ export default function ManagerOrdersPage() {
                     </button>
                 )}
                 {order.status === 'completed' && order.payment_status === 'paid' && (
-                  <a
+                  <button
                     className="button ghost small"
-                    href={`/api/orders/${order.id}/receipt`}
-                    rel="noreferrer"
-                    target="_blank"
+                    disabled={downloadingReceiptId === order.id}
+                    onClick={() => downloadOrderReceipt(order.id)}
+                    type="button"
                   >
-                    Download receipt
-                  </a>
+                    {downloadingReceiptId === order.id ? 'Downloading…' : 'Download receipt'}
+                  </button>
                 )}
               </div>
               {actionForm(order)}

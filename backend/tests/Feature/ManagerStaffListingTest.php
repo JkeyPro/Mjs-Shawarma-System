@@ -25,7 +25,7 @@ final class ManagerStaffListingTest extends TestCase
 
     public function test_manager_staff_listing_loads_role_history_from_the_existing_table(): void
     {
-        $this->assertSame('employee_role_history', (new EmployeeRoleHistory())->getTable());
+        $this->assertSame('employee_role_history', (new EmployeeRoleHistory)->getTable());
 
         [$manager] = $this->createEmployee('manager');
         [, $staffEmployeeId] = $this->createEmployee('cashier');

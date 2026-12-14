@@ -48,11 +48,14 @@ class ManagerReportsController extends Controller
         $report = $filters['report'];
         $filename = $report.'-'.$range['from'].'-'.$range['to'];
         $rows = $this->reports->rows($report, $range['start_utc'], $range['end_utc']);
+        $productRows = $report === 'sales'
+            ? $this->reports->rows('products', $range['start_utc'], $range['end_utc'])
+            : null;
 
         if ($filters['format'] === 'csv') {
             $headers = $this->reports->headers($report);
 
-            return response()->streamDownload(function () use ($rows, $headers, $range): void {
+            return response()->streamDownload(function () use ($rows, $headers, $range, $productRows): void {
                 $stream = fopen('php://output', 'wb');
                 if (! is_resource($stream)) {
                     throw new \RuntimeException('The report CSV stream could not be opened.');
@@ -69,6 +72,22 @@ class ManagerReportsController extends Controller
                         array_values((array) $record),
                     );
                     fputcsv($stream, $values, ',', '"', '');
+                }
+
+                if ($productRows !== null) {
+                    $productHeaders = $this->reports->headers('products');
+                    fputcsv($stream, [], ',', '"', '');
+                    fputcsv($stream, ['Products'], ',', '"', '');
+                    fputcsv($stream, $productHeaders, ',', '"', '');
+
+                    $productRecords = $productRows instanceof Builder ? $productRows->cursor() : $productRows;
+                    foreach ($productRecords as $record) {
+                        $values = array_map(
+                            fn (mixed $value): mixed => $this->safeCsvValue($value),
+                            array_values((array) $record),
+                        );
+                        fputcsv($stream, $values, ',', '"', '');
+                    }
                 }
 
                 fclose($stream);
