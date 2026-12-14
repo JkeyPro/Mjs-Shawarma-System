@@ -186,21 +186,44 @@ $restoreHandlersToOriginalState = static function (
     }
 };
 
-$originalErrorHandler = get_error_handler();
-$originalExceptionHandler = get_exception_handler();
+$captureCurrentHandler = static function (
+    callable $setHandler,
+    callable $restoreHandler,
+): mixed {
+    $sentinel = static function (...$arguments): void {};
+    $currentHandler = $setHandler($sentinel);
+    $restoreHandler();
+
+    return $currentHandler;
+};
+
+$originalErrorHandler = $captureCurrentHandler(
+    'set_error_handler',
+    'restore_error_handler',
+);
+$originalExceptionHandler = $captureCurrentHandler(
+    'set_exception_handler',
+    'restore_exception_handler',
+);
 
 try {
     $runPreflight();
 } finally {
     $restoreHandlersToOriginalState(
         $originalExceptionHandler,
-        static fn () => get_exception_handler(),
-        static fn () => restore_exception_handler()
+        fn () => $captureCurrentHandler(
+            'set_exception_handler',
+            'restore_exception_handler',
+        ),
+        static fn () => restore_exception_handler(),
     );
 
     $restoreHandlersToOriginalState(
         $originalErrorHandler,
-        static fn () => get_error_handler(),
-        static fn () => restore_error_handler()
+        fn () => $captureCurrentHandler(
+            'set_error_handler',
+            'restore_error_handler',
+        ),
+        static fn () => restore_error_handler(),
     );
 }
