@@ -146,8 +146,8 @@ jobs:
           -e APP_ENV=testing
           backend-test
           sh -lc
-          'php -d auto_prepend_file=/var/www/html/tests/Support/require_pgsql_test_database.php
-          artisan migrate --force --no-interaction
+          'php tests/Support/require_pgsql_test_database.php
+          && php artisan migrate --force --no-interaction
           && ./vendor/bin/phpunit --configuration=phpunit.pgsql.xml'
 
       - name: Show database service logs on failure
