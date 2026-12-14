@@ -32,17 +32,6 @@ services:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_URL: http://localhost:8000
-<<<<<<< HEAD
-      APP_KEY: ${APP_KEY:-base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
-      SESSION_DRIVER: file
-      DB_CONNECTION: pgsql
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_DATABASE: ${POSTGRES_DB:?Copy .env.example to .env first}
-      DB_USERNAME: ${POSTGRES_USER:?Copy .env.example to .env first}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
-    command: sh -lc "composer install --no-interaction --prefer-dist && php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8000"
-=======
       APP_KEY: ${APP_KEY:?Configure APP_KEY in .env}
       DB_CONNECTION: pgsql
       DB_HOST: db
@@ -56,7 +45,6 @@ services:
       PHP_CLI_SERVER_WORKERS: "4"
     # Laravel requires --no-reload to enable PHP_CLI_SERVER_WORKERS.
     command: php artisan serve --host=0.0.0.0 --port=8000 --no-reload
->>>>>>> origin/develop
     ports:
       - "8000:8000"
     depends_on:

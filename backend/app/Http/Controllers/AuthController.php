@@ -8,67 +8,50 @@ use App\Services\SessionRevocationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
     public function register(Request $request): JsonResponse
-{
-    if (is_string($request->input('email'))) {
-        $request->merge([
-            'email' => mb_strtolower(trim($request->input('email')))
+    {
+        if (is_string($request->input('email'))) {
+            $request->merge(['email' => mb_strtolower(trim($request->input('email')))]);
+        }
+
+        $validated = $request->validate([
+            'full_name' => ['required', 'string', 'max:150'],
+            'mobile_number' => ['required', 'string', 'max:32'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:10', 'confirmed'],
         ]);
+
+        $user = DB::transaction(function () use ($validated): User {
+            $user = User::create([
+                'name' => trim($validated['full_name']),
+                'email' => mb_strtolower(trim($validated['email'])),
+                'password' => $validated['password'],
+            ]);
+
+            CustomerProfile::create([
+                'user_id' => $user->id,
+                'full_name' => trim($validated['full_name']),
+                'mobile_number' => trim($validated['mobile_number']),
+            ]);
+
+            return $user;
+        });
+
+        Auth::guard('web')->login($user);
+        $request->session()->regenerate();
+        $this->startAccountSession($request, $user);
+
+        return response()->json(['user' => $this->userPayload($user)], 201);
     }
-
-    $validated = $request->validate([
-        'full_name' => ['required', 'string', 'max:150'],
-        'mobile_number' => ['required', 'string', 'max:32'],
-        'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-        'password' => ['required', 'string', 'min:10', 'confirmed'],
-    ]);
-
-    $user = DB::transaction(function () use ($validated): User {
-        $user = User::create([
-            'name' => trim($validated['full_name']),
-            'email' => mb_strtolower(trim($validated['email'])),
-            'password' => $validated['password'],
-        ]);
-
-        CustomerProfile::create([
-            'user_id' => $user->id,
-            'full_name' => trim($validated['full_name']),
-            'mobile_number' => trim($validated['mobile_number']),
-        ]);
-
-        return $user;
-    });
-
-    Auth::guard('web')->login($user);
-    $request->session()->regenerate();
-    $this->startAccountSession($request, $user);
-
-    return response()->json([
-        'user' => $this->userPayload($user)
-    ], 201);
-}
 
     public function login(Request $request): JsonResponse
     {
-
-        $credentials = $request->validate([
-            'email' => ['required', 'email'],
-            'password' => ['required', 'string'],
-        ]);
-
-        if (!Auth::attempt($credentials)) {
-            return response()->json(['message' => 'The provided credentials are incorrect.'], 422);
-        }
-
-        $request->session()->regenerate();
-
-        return response()->json(['user' => $request->user()]);
-
         if (is_string($request->input('email'))) {
             $request->merge(['email' => mb_strtolower(trim($request->input('email')))]);
         }
@@ -103,31 +86,15 @@ class AuthController extends Controller
         $this->startAccountSession($request, $user);
 
         return response()->json(['user' => $this->userPayload($user)]);
-
     }
 
     public function me(Request $request): JsonResponse
     {
-
-        if (!$request->user()) {
-            return response()->json(['message' => 'Unauthenticated.'], 401);
-        }
-
-        return response()->json(['user' => $request->user()]);
-
         return response()->json(['user' => $this->userPayload($request->user())]);
-
     }
 
     public function logout(Request $request): JsonResponse
     {
-
-        Auth::logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return response()->json(['message' => 'Logged out.']);
-
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -217,6 +184,5 @@ class AuthController extends Controller
             'account_session_version' => (int) $user->session_version,
             'account_session_activity_at' => now()->timestamp,
         ]);
-
     }
 }

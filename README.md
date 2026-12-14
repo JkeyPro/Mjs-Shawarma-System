@@ -13,57 +13,83 @@ be installed on the host.
 
 ## First-time setup (PowerShell)
 
-1. Copy the local database settings:
+Start Docker Desktop and wait until it reports that it is running. Then, from
+the project folder:
 
-   ```powershell
-   Copy-Item .env.example .env
-   ```
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
 
-   Set distinct, non-empty local passwords for `POSTGRES_PASSWORD`,
-   `SHAWARMA_APP_PASSWORD`, `SHAWARMA_MIGRATOR_PASSWORD`, and
-   `SHAWARMA_TEST_PASSWORD`. Keep these values in the ignored `.env` file and
-   never commit them.
+The script:
 
-2. Generate a fresh Laravel project in `backend/`:
+1. Creates `.env` with random local passwords and an `APP_KEY`. An existing
+   `.env` is kept. The file is git-ignored; never commit it.
+2. Builds and starts the PostGIS database and the Laravel API
+   (`docker compose up -d --build db backend`).
+3. Runs the migrations.
+4. Creates the default staff accounts (`php artisan db:seed`).
+5. Creates `frontend/.env.local` and runs `npm install`.
 
-   ```powershell
-   docker compose --profile setup run --build --rm laravel-setup
-   ```
+It is safe to run again. Then start the website:
 
-   Run this once, while `backend/` is empty.
+```powershell
+cd frontend
+npm run dev
+```
 
-3. Start the API and PostGIS database:
+Open `http://localhost:5173`. The Laravel API is at `http://localhost:8000`.
 
-   ```powershell
-   docker compose up --build db backend
-   ```
+### Default staff accounts
 
-4. Generate the application key, then run migrations through the dedicated
-   migration user:
+Accounts live in the database, not in git, so every new clone or new database
+volume gets them from the seeder:
 
-   ```powershell
-   docker compose exec backend php artisan key:generate
-   docker compose --profile migration run --rm backend-migrate
-   ```
+| Role    | Email                      | Password        |
+| ------- | -------------------------- | --------------- |
+| Manager | `manager@mjshawarma.local` | `Manager@12345` |
+| Cashier | `cashier@mjshawarma.local` | `Cashier@12345` |
 
-   On a new database volume, initialization creates the application, migration,
-   and test roles plus the separate `shawarma_test` database. It enables PostGIS
-   in both databases. Existing volumes are not reinitialized.
+These are local development accounts only; the seeder refuses to run in
+production.
 
-5. In a separate terminal, start the frontend:
+### Manual setup
 
-   ```powershell
-   Set-Location frontend
-   Copy-Item .env.example .env.local
-   npm install
-   npm run dev
-   ```
+The same steps without the script:
 
-   Open the Vite address printed in the terminal (normally
-   `http://localhost:5173`). The Laravel API is at `http://localhost:8000`.
+```powershell
+Copy-Item .env.example .env
+# Fill in distinct, non-empty values for every password in .env, and set
+# APP_KEY to "base64:" followed by 32 random bytes in Base64.
+docker compose up -d --build db backend
+docker compose --profile migration run --rm backend-migrate
+docker compose --profile migration run --rm backend-migrate php artisan db:seed --force
+Set-Location frontend
+Copy-Item .env.example .env.local
+npm install
+npm run dev
+```
 
-The database is available on port `5432`. PostGIS is enabled when the database
-volume is first created.
+Do not run the `laravel-setup` profile or `php artisan key:generate`: the
+Laravel project already exists in `backend/`, and the API reads `APP_KEY` from
+the root `.env`.
+
+On a new database volume, initialization creates the application, migration,
+and test roles plus the separate `shawarma_test` database. It enables PostGIS
+in both databases. Existing volumes are not reinitialized, so if you change the
+passwords in `.env` later, remove the volume with `docker compose down -v`
+(this deletes the local data) and run the setup again.
+
+The database is available on port `5432`. If Docker reports that the port is
+not available, run `netstat -ano | findstr :5432` and stop whatever is using it
+(often a PostgreSQL service installed on Windows).
+
+### Daily use
+
+```powershell
+docker compose up -d db backend   # start the database and API
+cd frontend; npm run dev          # start the website
+docker compose down               # stop the database and API (data is kept)
+```
 
 ## Useful commands
 
@@ -79,19 +105,16 @@ Run the PostgreSQL test suite only against the dedicated test database:
 docker compose --profile test run --rm backend-test
 ```
 
-Stop the services with `Ctrl+C`. To start them detached, use
-`docker compose up --build -d db backend`, then stop them with
-`docker compose down`. The named database volume preserves data between runs.
-
 ## Project layout
 
 ```text
 frontend/                 React, JavaScript/JSX, Vite, and Axios
-backend/                  Laravel project (created by the setup command)
+backend/                  Laravel project
 docker/php/               PHP image used by Laravel
 docker/postgres/           PostGIS initialization
 docker/nginx/              Production Nginx configuration
 docker-compose.yml         Local API and database services
+setup.ps1                  One-command first-time setup
 ```
 
 The frontend talks to the API through the Axios client in `frontend/src/api/`.
