@@ -56,6 +56,7 @@ class ManagerOperationsController extends Controller
             'custom' => (function () use ($filters, $now): array {
                 $from = CarbonImmutable::parse($filters['from'] ?? $now->toDateString(), 'Asia/Manila')->startOfDay();
                 $to = CarbonImmutable::parse($filters['to'] ?? $filters['from'] ?? $now->toDateString(), 'Asia/Manila')->addDay()->startOfDay();
+
                 return [$from, $to, $from->diffInDays($to) > 62 ? 'month' : 'day', 'Custom range'];
             })(),
         };

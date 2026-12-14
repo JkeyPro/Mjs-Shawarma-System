@@ -170,8 +170,7 @@ class PosOrderService
             ]];
         });
 
-        $salesOrders = $orders->filter(fn (Order $order): bool =>
-            $order->status === 'completed' && $order->payment_status === 'paid' && $order->completed_at !== null
+        $salesOrders = $orders->filter(fn (Order $order): bool => $order->status === 'completed' && $order->payment_status === 'paid' && $order->completed_at !== null
         );
 
         foreach ($salesOrders as $order) {

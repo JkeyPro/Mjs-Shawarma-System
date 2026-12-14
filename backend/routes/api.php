@@ -3,12 +3,12 @@
 use App\Http\Controllers\AddressController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
+use App\Http\Controllers\CashierPreparationController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\CustomerOrderController;
 use App\Http\Controllers\CustomerProfileController;
 use App\Http\Controllers\DeliveryController;
-use App\Http\Controllers\CashierPreparationController;
 use App\Http\Controllers\ManagerCoverageController;
 use App\Http\Controllers\ManagerInventoryController;
 use App\Http\Controllers\ManagerLocationController;

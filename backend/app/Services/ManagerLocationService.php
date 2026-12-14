@@ -17,8 +17,7 @@ class ManagerLocationService
         bool $includeMobileCarts = true,
         bool $includeDeployments = true,
         bool $activeDeploymentsOnly = false,
-    ): array
-    {
+    ): array {
         $locations = DB::table('locations')
             ->leftJoin('inventory_accounts', function ($join): void {
                 $join->on('inventory_accounts.location_id', '=', 'locations.id')
