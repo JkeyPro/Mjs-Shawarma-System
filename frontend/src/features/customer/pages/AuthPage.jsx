@@ -55,9 +55,13 @@ export default function AuthPage({ mode }) {
           : '/account'
       navigate(safeReturnTo ?? employeeRoute, { replace: true })
     } catch (requestError) {
+      const validationErrors = requestError.response?.data?.errors
+      const firstValidationError = validationErrors
+        ? Object.values(validationErrors).flat()[0]
+        : null
       setError(
         requestError.response?.data?.message
-        ?? requestError.response?.data?.errors?.email?.[0]
+        ?? firstValidationError
         ?? 'We could not complete your request. Please check your details and try again.',
       )
     } finally {

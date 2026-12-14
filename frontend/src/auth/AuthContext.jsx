@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import axios from 'axios'
 import { api } from '../api/client.js'
 import { AuthContext } from './context.js'
-
-async function initializeCsrfCookie() {
-  await axios.get('/sanctum/csrf-cookie', {
-    withCredentials: true,
-    withXSRFToken: true,
-  })
-}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -36,7 +28,6 @@ export function AuthProvider({ children }) {
   }, [])
 
   const login = useCallback(async (credentials) => {
-    await initializeCsrfCookie()
     const { data } = await api.post('/auth/login', credentials)
     setUser(data.user)
     setError('')
@@ -44,7 +35,6 @@ export function AuthProvider({ children }) {
   }, [])
 
   const register = useCallback(async (details) => {
-    await initializeCsrfCookie()
     const { data } = await api.post('/auth/register', details)
     setUser(data.user)
     setError('')
