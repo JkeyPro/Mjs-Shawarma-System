@@ -151,8 +151,8 @@ final class CheckoutReservationConcurrencyTest extends TestCase
             'name' => 'Checkout Concurrency Branch',
             'location_type' => 'permanent_branch',
             'status' => 'active',
-            'latitude' => '14.000000',
-            'longitude' => '121.000000',
+            'latitude' => '7.435000',
+            'longitude' => '125.800100',
             'routing_coordinates_confirmed_at' => $now,
             'created_at' => $now,
             'updated_at' => $now,
@@ -194,12 +194,9 @@ final class CheckoutReservationConcurrencyTest extends TestCase
             'updated_at' => $now,
         ]);
 
-        $barangayId = DB::table('barangays')->insertGetId([
-            'name' => 'Checkout Concurrency Barangay',
-            'is_active' => true,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
+        $barangayId = (int) DB::table('barangays')
+            ->where('code', '1102319022')
+            ->value('id');
         $zoneId = DB::table('delivery_zones')->insertGetId([
             'name' => 'Checkout Concurrency Zone',
             'fixed_delivery_fee' => '50.00',
@@ -265,8 +262,8 @@ final class CheckoutReservationConcurrencyTest extends TestCase
             'recipient_mobile_number' => '09170000000',
             'full_address' => 'Concurrency Test Address',
             'barangay_id' => $barangayId,
-            'latitude' => '14.000000',
-            'longitude' => '121.000000',
+            'latitude' => '7.435000',
+            'longitude' => '125.800100',
             'map_pin_confirmed_at' => $now,
             'is_default' => true,
             'created_at' => $now,

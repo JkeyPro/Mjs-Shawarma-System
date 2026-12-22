@@ -21,15 +21,19 @@ const emptyCatalog = { categories: [], ingredients: [], products: [] }
 export default function ManagerProductsPage() {
   const [catalog, setCatalog] = useState(emptyCatalog)
   const [productForm, setProductForm] = useState(emptyProduct)
-  const [categoryForm, setCategoryForm] = useState({ name: '', sort_order: '0' })
+  const [categoryForm, setCategoryForm] = useState({ name: '' })
   const [ingredientForm, setIngredientForm] = useState({ code: '', name: '', unit: '' })
   const [imageFile, setImageFile] = useState(null)
   const [imagePreview, setImagePreview] = useState('')
   const [removeImage, setRemoveImage] = useState(false)
   const [loading, setLoading] = useState(true)
   const [savingProduct, setSavingProduct] = useState(false)
+  const [deletingProductId, setDeletingProductId] = useState(null)
   const [savingCategory, setSavingCategory] = useState(false)
   const [savingIngredient, setSavingIngredient] = useState(false)
+  const [importFile, setImportFile] = useState(null)
+  const [importing, setImporting] = useState(false)
+  const [importSummary, setImportSummary] = useState(null)
   const [catalogLoaded, setCatalogLoaded] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -167,6 +171,24 @@ export default function ManagerProductsPage() {
     }
   }
 
+  const deleteProduct = async (product) => {
+    if (!window.confirm(`Permanently delete ${product.name}? This cannot be undone.`)) return
+
+    setError('')
+    setSuccess('')
+    setDeletingProductId(product.id)
+    try {
+      const { data } = await api.delete(`/manager/products/${product.id}`)
+      setSuccess(data.message ?? 'Product deleted.')
+      if (productForm.id === product.id) resetProductForm()
+      await reloadCatalog()
+    } catch (requestError) {
+      setError(apiErrorMessage(requestError, 'The product could not be deleted.'))
+    } finally {
+      setDeletingProductId(null)
+    }
+  }
+
   const saveCategory = async (event) => {
     event.preventDefault()
     setError('')
@@ -174,10 +196,9 @@ export default function ManagerProductsPage() {
     setSavingCategory(true)
     try {
       const { data } = await api.post('/manager/product-categories', {
-        ...categoryForm,
-        sort_order: Number(categoryForm.sort_order || 0),
+        name: categoryForm.name,
       })
-      setCategoryForm({ name: '', sort_order: '0' })
+      setCategoryForm({ name: '' })
       setSuccess(data.message ?? 'Category created.')
       try {
         await reloadCatalog()
@@ -212,6 +233,27 @@ export default function ManagerProductsPage() {
     }
   }
 
+  const importIngredients = async (event) => {
+    event.preventDefault()
+    if (!importFile) return
+
+    setImporting(true)
+    setImportSummary(null)
+    setError('')
+    const formData = new FormData()
+    formData.append('file', importFile)
+    try {
+      const { data: response } = await api.post('/manager/ingredients/import', formData)
+      setImportSummary(response.import)
+      setImportFile(null)
+      await reloadCatalog()
+    } catch (requestError) {
+      setError(apiErrorMessage(requestError, 'The ingredient CSV could not be imported.'))
+    } finally {
+      setImporting(false)
+    }
+  }
+
   if (loading) {
     return <section className="panel panel-pad"><p role="status">Loading products…</p></section>
   }
@@ -243,7 +285,16 @@ export default function ManagerProductsPage() {
         </ol>
       </section>
 
-      <section className="panel panel-pad">
+      <div
+        className={productForm.id ? 'manager-product-modal-backdrop' : 'manager-product-form-wrapper'}
+        onClick={productForm.id ? resetProductForm : undefined}
+      >
+      <section
+        aria-modal={productForm.id ? 'true' : undefined}
+        className="manager-product-form-panel panel panel-pad"
+        onClick={productForm.id ? (event) => event.stopPropagation() : undefined}
+        role={productForm.id ? 'dialog' : undefined}
+      >
         <div className="manager-product-heading">
           <div>
             <p className="eyebrow">Step 3 · Build your menu item</p>
@@ -253,7 +304,12 @@ export default function ManagerProductsPage() {
             </p>
           </div>
           {productForm.id && (
-            <button className="button ghost small" onClick={resetProductForm} type="button">Cancel edit</button>
+            <div className="manager-product-modal-actions">
+              <button className="button ghost small manager-product-delete-button" disabled={deletingProductId === productForm.id} onClick={() => deleteProduct(productForm)} type="button">
+                {deletingProductId === productForm.id ? 'Deleting…' : 'Delete product'}
+              </button>
+              <button className="button ghost small" onClick={resetProductForm} type="button">Close editor</button>
+            </div>
           )}
         </div>
         <form className="manager-form" onSubmit={saveProduct}>
@@ -389,6 +445,7 @@ export default function ManagerProductsPage() {
           )}
         </form>
       </section>
+      </div>
 
       <div className="manager-product-setup-grid">
         <section className="panel panel-pad">
@@ -399,10 +456,6 @@ export default function ManagerProductsPage() {
             <label>
               Category name
               <input className="input" maxLength="100" onChange={(event) => setCategoryForm((current) => ({ ...current, name: event.target.value }))} required value={categoryForm.name} />
-            </label>
-            <label>
-              Display order
-              <input className="input" max="65535" min="0" onChange={(event) => setCategoryForm((current) => ({ ...current, sort_order: event.target.value }))} type="number" value={categoryForm.sort_order} />
             </label>
             <button className="button" disabled={savingCategory} type="submit">{savingCategory ? 'Saving…' : 'Add category'}</button>
           </form>
@@ -440,7 +493,42 @@ export default function ManagerProductsPage() {
         </section>
       </div>
 
-      <section className="panel panel-pad">
+      <section className="panel panel-pad manager-product-import-panel">
+        <div className="row manager-page-head">
+          <div>
+            <p className="eyebrow">Ingredient catalog tools</p>
+            <h2>Ingredient CSV import</h2>
+          </div>
+          <a className="button ghost small" download href="/api/manager/ingredients/export">Download CSV</a>
+        </div>
+        <p className="small-text muted">
+          Download the current ingredient list or import a CSV with <code>ingredient_code</code>, <code>ingredient_name</code>, and <code>unit</code> columns. New ingredients are added; existing or invalid codes are skipped and listed below.
+        </p>
+        <form className="manager-import-form" onSubmit={importIngredients}>
+          <input
+            accept=".csv,text/csv,text/plain"
+            className="input"
+            onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
+            type="file"
+          />
+          <button className="button small" disabled={!importFile || importing} type="submit">
+            {importing ? 'Importing…' : 'Import ingredients'}
+          </button>
+        </form>
+        {importSummary && (
+          <div className="manager-import-summary" role="status">
+            <p><strong>{importSummary.created} ingredients added</strong> · <strong>{importSummary.skipped} skipped</strong> of {importSummary.rows_seen} data rows.</p>
+            {importSummary.issues?.length > 0 && (
+              <ul>
+                {importSummary.issues.slice(0, 8).map((issue) => <li key={`${issue.row}-${issue.message}`}>Row {issue.row}: {issue.message}</li>)}
+              </ul>
+            )}
+            {importSummary.issues?.length > 8 && <p className="small-text muted">Only the first 8 issues are shown.</p>}
+          </div>
+        )}
+      </section>
+
+      <section className="manager-product-list-panel panel panel-pad">
         <div className="manager-product-heading">
           <div>
             <h2>Products</h2>
@@ -453,7 +541,17 @@ export default function ManagerProductsPage() {
           : (
             <div className="manager-product-list">
               {catalog.products.map((product) => (
-                <article className="manager-product-card" key={product.id}>
+                <article
+                  aria-label={`Edit ${product.name}`}
+                  className="manager-product-card"
+                  key={product.id}
+                  onClick={() => editProduct(product)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') editProduct(product)
+                  }}
+                  role="button"
+                  tabIndex="0"
+                >
                   {product.image_path
                     ? <img className="manager-product-thumbnail" src={productImageUrl(product.image_path)} alt="" loading="lazy" decoding="async" />
                     : <div className="manager-product-thumbnail manager-product-no-image" aria-hidden="true">MJ</div>}
@@ -463,7 +561,17 @@ export default function ManagerProductsPage() {
                         <h3>{product.name}</h3>
                         <p className="small-text muted">{product.sku} · {product.category?.name ?? 'Uncategorized'} · PHP {Number(product.base_price).toFixed(2)}</p>
                       </div>
-                      <button className="button ghost small" onClick={() => editProduct(product)} type="button">Edit</button>
+                      <div className="manager-product-card-actions">
+                        <button className="button ghost small" onClick={(event) => { event.stopPropagation(); editProduct(product) }} type="button">Edit</button>
+                        <button
+                          className="button ghost small manager-product-delete-button"
+                          disabled={deletingProductId === product.id}
+                          onClick={(event) => { event.stopPropagation(); deleteProduct(product) }}
+                          type="button"
+                        >
+                          {deletingProductId === product.id ? 'Deleting…' : 'Delete'}
+                        </button>
+                      </div>
                     </div>
                     <p className="small-text">{product.is_active ? 'Active' : 'Inactive'} · {product.is_available ? 'Available to customers and POS' : 'Unavailable'}</p>
                     <p className="small-text muted">

@@ -90,12 +90,6 @@ export default function ManagerAnalyticsPage() {
     ...row,
     channel: row.channel.toUpperCase(),
   })) ?? []
-  const refundRows = data?.refunds.requests_by_current_status.map((row) => ({
-    ...row,
-    measure: 'Requests',
-    date_basis: 'requested_at',
-  })) ?? []
-
   if (loading && !data) {
     return <section className="panel panel-pad"><p role="status">Loading Manager reports…</p></section>
   }
@@ -144,28 +138,10 @@ export default function ManagerAnalyticsPage() {
               <ExportLinks range={appliedRange} report="sales" />
             </article>
             <article className="panel panel-pad">
-              <h3>Refunds actually issued</h3>
-              <strong className="manager-report-total">
-                {peso.format(Number(sales.refunds_issued_amount_php))}
-              </strong>
-              <p className="small-text muted">
-                {sales.refunds_issued_count} refunds · only funds recorded as sent in the selected date range.
-              </p>
-              <ExportLinks range={appliedRange} report="sales" />
-            </article>
-            <article className="panel panel-pad">
               <h3>Orders submitted</h3>
               <strong className="manager-report-total">{data.orders.submitted_count}</strong>
               <p className="small-text muted">All current statuses, by original submission date.</p>
               <ExportLinks range={appliedRange} report="orders" />
-            </article>
-            <article className="panel panel-pad">
-              <h3>Delivery attempts</h3>
-              <strong className="manager-report-total">{data.delivery.success_rate_percent}% success</strong>
-              <p className="small-text muted">
-                {data.delivery.successful_attempt_count} successful of {data.delivery.concluded_attempt_count} concluded attempts.
-              </p>
-              <ExportLinks range={appliedRange} report="delivery" />
             </article>
           </section>
 
@@ -211,100 +187,25 @@ export default function ManagerAnalyticsPage() {
           </section>
 
           <section className="panel panel-pad">
-            <div className="row manager-page-head">
+            <div className="manager-page-head">
               <div>
-                <h3>Branch and mobile-cart performance</h3>
-                <p className="small-text muted">Top 10 by completed paid order value, attributed to the order's assigned location/cart.</p>
+                <h3>Stock status by branch and cart</h3>
+                <p className="small-text muted">Current available stock after reservations. Low means 5 or fewer units; out of stock means none available.</p>
               </div>
-              <ExportLinks range={appliedRange} report="locations" />
             </div>
             <ReportTable
               columns={[
-                ['location_name', 'Branch / deployment location'],
-                ['mobile_cart_code', 'Mobile cart'],
-                ['completed_order_count', 'Orders'],
-                ['gross_completed_sales_php', 'Gross completed sales', (value) => peso.format(Number(value))],
+                ['inventory_owner', 'Branch / mobile cart'],
+                ['ingredient_code', 'Ingredient code'],
+                ['ingredient_name', 'Ingredient'],
+                ['available_quantity', 'Available', (value, row) => `${Number(value).toLocaleString()} ${row.unit}`],
+                ['stock_status', 'Status', (value) => <span className={`pill ${value === 'normal' ? 'green' : value === 'low' ? 'yellow' : 'red'}`}>{value === 'out_of_stock' ? 'Out of stock' : value === 'low' ? 'Low' : 'Normal'}</span>],
               ]}
-              emptyMessage="No completed paid orders were recorded during this range."
-              rows={data.locations}
+              emptyMessage="No active ingredients or inventory accounts are available."
+              rows={data.stock_status}
             />
           </section>
 
-          <section className="manager-grid">
-            <article className="panel panel-pad">
-              <div className="row manager-page-head">
-                <h3>Payment status</h3>
-                <ExportLinks range={appliedRange} report="payments" />
-              </div>
-              <p className="small-text muted">Current payment state for orders submitted in range; amounts are original order payment values, not cash-flow totals.</p>
-              <ReportTable
-                columns={[
-                  ['payment_method', 'Method'],
-                  ['current_payment_status', 'Current status', (value) => value.replaceAll('_', ' ')],
-                  ['order_count', 'Orders'],
-                  ['original_payment_amount_php', 'Original amount', (value) => peso.format(Number(value))],
-                ]}
-                emptyMessage="No payment records found."
-                rows={data.payments}
-              />
-            </article>
-            <article className="panel panel-pad">
-              <div className="row manager-page-head">
-                <h3>Refunds</h3>
-                <ExportLinks range={appliedRange} report="refunds" />
-              </div>
-              <p className="small-text muted">Requests by requested date and current status; sent refunds are separately dated by completion.</p>
-              <ReportTable
-                columns={[
-                  ['current_status', 'Current status'],
-                  ['refund_count', 'Requests'],
-                  ['amount_php', 'Requested amount', (value) => peso.format(Number(value))],
-                ]}
-                emptyMessage="No refund requests were opened during this range."
-                rows={refundRows}
-              />
-              <p className="small-text">
-                Actual refunds sent in range: {peso.format(Number(data.refunds.issued_amount_php))}
-                {' '}({data.refunds.issued_count})
-              </p>
-            </article>
-          </section>
-
-          <section className="manager-grid">
-            <article className="panel panel-pad">
-              <div className="row manager-page-head">
-                <h3>Inventory movements</h3>
-                <ExportLinks range={appliedRange} report="inventory" />
-              </div>
-              <p className="small-text muted">Top 10 groups by ledger entry count. On-hand delta excludes reservation-only changes.</p>
-              <ReportTable
-                columns={[
-                  ['inventory_owner', 'Location / cart'],
-                  ['ingredient_name', 'Ingredient'],
-                  ['transaction_type', 'Movement'],
-                  ['ledger_entry_count', 'Entries'],
-                  ['on_hand_quantity_delta', 'On-hand change', (value, row) => `${value} ${row.unit}`],
-                ]}
-                emptyMessage="No inventory ledger entries were recorded during this range."
-                rows={data.inventory}
-              />
-            </article>
-            <article className="panel panel-pad">
-              <div className="row manager-page-head">
-                <h3>Delivery outcomes</h3>
-                <ExportLinks range={appliedRange} report="delivery" />
-              </div>
-              <p className="small-text muted">Only concluded attempts, grouped by the server-recorded outcome timestamp.</p>
-              <ReportTable
-                columns={[
-                  ['outcome', 'Outcome'],
-                  ['attempt_count', 'Attempts'],
-                ]}
-                emptyMessage="No delivery attempts were concluded during this range."
-                rows={data.delivery.attempts_by_outcome}
-              />
-            </article>
-          </section>
         </>
       )}
     </div>

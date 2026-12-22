@@ -46,13 +46,7 @@ class ManagerReportService
             'products' => $this->productPerformance($fromUtc, $toUtc)
                 ->limit(10)
                 ->get(),
-            'inventory' => $this->inventoryMovements($fromUtc, $toUtc)
-                ->limit(10)
-                ->get(),
-            'locations' => $this->locationPerformance($fromUtc, $toUtc)
-                ->limit(10)
-                ->get(),
-            'payments' => $this->paymentStatusSummary($fromUtc, $toUtc)->get(),
+            'stock_status' => $this->stockStatus()->get(),
             'refunds' => [
                 'requests_by_current_status' => $this->refundRequestsByStatus($fromUtc, $toUtc)->get(),
                 'issued_count' => (int) $refundsIssued->refund_count,
@@ -78,9 +72,6 @@ class ManagerReportService
             'sales' => $this->salesRows($fromUtc, $toUtc),
             'orders' => $this->ordersByStatus($fromUtc, $toUtc),
             'products' => $this->productPerformance($fromUtc, $toUtc),
-            'inventory' => $this->inventoryMovements($fromUtc, $toUtc),
-            'locations' => $this->locationPerformance($fromUtc, $toUtc),
-            'payments' => $this->paymentStatusSummary($fromUtc, $toUtc),
             'delivery' => $this->deliveryByOutcome($fromUtc, $toUtc),
             'refunds' => $this->refundRows($fromUtc, $toUtc),
         };
@@ -92,9 +83,6 @@ class ManagerReportService
             'sales' => ['measure', 'date_basis', 'record_count', 'amount_php', 'definition'],
             'orders' => ['order_status', 'channel', 'order_count'],
             'products' => ['product_id', 'product_name_snapshot', 'completed_order_count', 'quantity_sold', 'gross_item_amount_php'],
-            'inventory' => ['inventory_account_id', 'inventory_owner', 'ingredient_id', 'ingredient_name', 'unit', 'transaction_type', 'ledger_entry_count', 'recorded_quantity_change', 'on_hand_quantity_delta'],
-            'locations' => ['location_id', 'location_name', 'mobile_cart_id', 'mobile_cart_code', 'completed_order_count', 'gross_completed_sales_php'],
-            'payments' => ['payment_method', 'current_payment_status', 'order_count', 'original_payment_amount_php'],
             'delivery' => ['outcome', 'attempt_count'],
             'refunds' => ['measure', 'date_basis', 'current_status', 'refund_count', 'amount_php'],
         };
@@ -106,9 +94,6 @@ class ManagerReportService
             'sales' => 'Sales',
             'orders' => 'Orders',
             'products' => 'Product performance',
-            'inventory' => 'Inventory movements',
-            'locations' => 'Branch and mobile-cart performance',
-            'payments' => 'Payment status',
             'delivery' => 'Delivery performance',
             'refunds' => 'Refunds',
         ];
@@ -198,80 +183,36 @@ class ManagerReportService
             ->orderBy('order_items.product_name_snapshot');
     }
 
-    private function inventoryMovements(CarbonImmutable $fromUtc, CarbonImmutable $toUtc): Builder
+    private function stockStatus(): Builder
     {
-        return DB::table('inventory_transactions')
-            ->join('inventory_accounts', 'inventory_accounts.id', '=', 'inventory_transactions.inventory_account_id')
-            ->join('ingredients', 'ingredients.id', '=', 'inventory_transactions.ingredient_id')
-            ->leftJoin('locations', 'locations.id', '=', 'inventory_accounts.location_id')
-            ->leftJoin('mobile_carts', 'mobile_carts.id', '=', 'inventory_accounts.mobile_cart_id')
-            ->whereBetween('inventory_transactions.occurred_at', [$fromUtc, $toUtc])
+        return DB::table('inventory_accounts as accounts')
+            ->crossJoin('ingredients')
+            ->leftJoin('locations', 'locations.id', '=', 'accounts.location_id')
+            ->leftJoin('mobile_carts', 'mobile_carts.id', '=', 'accounts.mobile_cart_id')
+            ->leftJoin('inventory_balances as balances', function ($join): void {
+                $join->on('balances.inventory_account_id', '=', 'accounts.id')
+                    ->on('balances.ingredient_id', '=', 'ingredients.id');
+            })
+            ->where('ingredients.is_active', true)
             ->selectRaw(
-                'inventory_accounts.id AS inventory_account_id,
-                 COALESCE(locations.name, mobile_carts.asset_code) AS inventory_owner,
+                "accounts.id AS inventory_account_id,
+                 CASE WHEN accounts.mobile_cart_id IS NULL THEN 'branch' ELSE 'mobile_cart' END AS inventory_owner_type,
+                 COALESCE(locations.name, mobile_carts.name, mobile_carts.asset_code, 'Unknown location') AS inventory_owner,
                  ingredients.id AS ingredient_id,
+                 ingredients.code AS ingredient_code,
                  ingredients.name AS ingredient_name,
                  ingredients.unit,
-                 inventory_transactions.transaction_type,
-                 COUNT(*)::bigint AS ledger_entry_count,
-                 COALESCE(SUM(inventory_transactions.quantity_change), 0)::text
-                    AS recorded_quantity_change,
-                 COALESCE(SUM(
-                    inventory_transactions.on_hand_after - inventory_transactions.on_hand_before
-                 ), 0)::text AS on_hand_quantity_delta'
+                 COALESCE(balances.on_hand_quantity, 0)::text AS on_hand_quantity,
+                 COALESCE(balances.reserved_quantity, 0)::text AS reserved_quantity,
+                 COALESCE(balances.on_hand_quantity - balances.reserved_quantity, 0)::text AS available_quantity,
+                 CASE
+                    WHEN COALESCE(balances.on_hand_quantity - balances.reserved_quantity, 0) <= 0 THEN 'out_of_stock'
+                    WHEN COALESCE(balances.on_hand_quantity - balances.reserved_quantity, 0) <= 5 THEN 'low'
+                    ELSE 'normal'
+                 END AS stock_status"
             )
-            ->groupBy(
-                'inventory_accounts.id',
-                'locations.name',
-                'mobile_carts.asset_code',
-                'ingredients.id',
-                'ingredients.name',
-                'ingredients.unit',
-                'inventory_transactions.transaction_type',
-            )
-            ->orderByDesc('ledger_entry_count')
-            ->orderBy('inventory_accounts.id')
-            ->orderBy('ingredients.name')
-            ->orderBy('inventory_transactions.transaction_type');
-    }
-
-    private function locationPerformance(CarbonImmutable $fromUtc, CarbonImmutable $toUtc): Builder
-    {
-        return $this->completedPaidOrders($fromUtc, $toUtc)
-            ->leftJoin('locations', 'locations.id', '=', 'orders.assigned_location_id')
-            ->leftJoin('mobile_carts', 'mobile_carts.id', '=', 'orders.assigned_mobile_cart_id')
-            ->selectRaw(
-                'orders.assigned_location_id AS location_id,
-                 locations.name AS location_name,
-                 orders.assigned_mobile_cart_id AS mobile_cart_id,
-                 mobile_carts.asset_code AS mobile_cart_code,
-                 COUNT(*)::bigint AS completed_order_count,
-                 COALESCE(SUM(orders.final_total_snapshot), 0)::text
-                    AS gross_completed_sales_php'
-            )
-            ->groupBy(
-                'orders.assigned_location_id',
-                'locations.name',
-                'orders.assigned_mobile_cart_id',
-                'mobile_carts.asset_code',
-            )
-            ->orderByRaw('SUM(orders.final_total_snapshot) DESC');
-    }
-
-    private function paymentStatusSummary(CarbonImmutable $fromUtc, CarbonImmutable $toUtc): Builder
-    {
-        return DB::table('orders')
-            ->join('payments', 'payments.order_id', '=', 'orders.id')
-            ->whereBetween('orders.submitted_at', [$fromUtc, $toUtc])
-            ->selectRaw(
-                'payments.method AS payment_method,
-                 payments.status AS current_payment_status,
-                 COUNT(*)::bigint AS order_count,
-                 COALESCE(SUM(payments.original_amount), 0)::text AS original_payment_amount_php'
-            )
-            ->groupBy('payments.method', 'payments.status')
-            ->orderBy('payments.method')
-            ->orderBy('payments.status');
+            ->orderBy('inventory_owner')
+            ->orderBy('ingredients.name');
     }
 
     private function deliveryByOutcome(CarbonImmutable $fromUtc, CarbonImmutable $toUtc): Builder

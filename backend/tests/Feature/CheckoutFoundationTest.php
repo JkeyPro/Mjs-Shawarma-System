@@ -30,7 +30,7 @@ final class CheckoutFoundationTest extends TestCase
     public function test_checkout_quote_returns_server_calculated_totals_without_reserving_inventory(): void
     {
         [$profileId, $user] = $this->createCustomer('checkout-quote@example.com');
-        $locationId = $this->createLocation('CHECKOUT-QUOTE-BRANCH', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-QUOTE-BRANCH', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('QUOTE-RICE');
         $productId = $this->createProduct('QUOTE-SHAW', '199.99');
@@ -45,6 +45,7 @@ final class CheckoutFoundationTest extends TestCase
             'created_at' => self::TIMESTAMP,
             'updated_at' => self::TIMESTAMP,
         ]);
+        $this->bindSuccessfulRoutingProvider();
 
         $this->actingAs($user)
             ->postJson('/api/checkout/quote', ['address_id' => $addressId])
@@ -63,10 +64,48 @@ final class CheckoutFoundationTest extends TestCase
         ]);
     }
 
+    public function test_checkout_quote_uses_static_barangay_origin_when_address_has_no_pin(): void
+    {
+        [$profileId, $user] = $this->createCustomer('checkout-approximate@example.com');
+        $locationId = $this->createLocation('CHECKOUT-APPROXIMATE-BRANCH', 125.807000, 7.447000);
+        $accountId = $this->createBranchInventoryAccount($locationId);
+        $ingredientId = $this->createIngredient('APPROXIMATE-RICE');
+        $productId = $this->createProduct('APPROXIMATE-SHAW', '199.99');
+        $this->createRecipe($productId, $ingredientId, '125.500000');
+        $this->createBalance($accountId, $ingredientId, '500.000000', '0.000000');
+        $addressId = $this->createConfirmedAddress($profileId);
+        DB::table('barangays')->where('id', DB::table('customer_addresses')->where('id', $addressId)->value('barangay_id'))->update([
+            'name' => 'Visayan Village',
+            'code' => '1102319022',
+        ]);
+        DB::table('customer_addresses')->where('id', $addressId)->update([
+            'latitude' => null,
+            'longitude' => null,
+            'map_pin_confirmed_at' => null,
+        ]);
+        $cartId = $this->createCart($profileId);
+        DB::table('cart_items')->insert([
+            'cart_id' => $cartId,
+            'product_id' => $productId,
+            'quantity' => 1,
+            'created_at' => self::TIMESTAMP,
+            'updated_at' => self::TIMESTAMP,
+        ]);
+        $this->bindSuccessfulRoutingProvider();
+
+        $this->actingAs($user)
+            ->postJson('/api/checkout/quote', ['address_id' => $addressId])
+            ->assertOk()
+            ->assertJsonPath('quote.distance_basis', 'barangay_representative')
+            ->assertJsonPath('quote.distance_is_approximate', true)
+            ->assertJsonPath('quote.eligible_locations.0.distance_is_approximate', true)
+            ->assertJsonPath('quote.can_submit', true);
+    }
+
     public function test_successful_cod_checkout_creates_immutable_order_and_reservation(): void
     {
         [$profileId, $user] = $this->createCustomer('checkout-cod@example.com');
-        $locationId = $this->createLocation('CHECKOUT-BRANCH-001', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-BRANCH-001', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('CHECKOUT-RICE');
         $productId = $this->createProduct('CHECKOUT-SHAW', '199.99');
@@ -167,6 +206,141 @@ final class CheckoutFoundationTest extends TestCase
         );
     }
 
+    public function test_checkout_rejects_an_inventory_account_deactivated_before_submission_without_reserving(): void
+    {
+        [$profileId, $user] = $this->createCustomer('checkout-account-inactive@example.com');
+        $locationId = $this->createLocation('CHECKOUT-ACCOUNT-INACTIVE', 125.807000, 7.447000);
+        $accountId = $this->createBranchInventoryAccount($locationId);
+        $ingredientId = $this->createIngredient('ACCOUNT-INACTIVE-RICE');
+        $productId = $this->createProduct('ACCOUNT-INACTIVE-SHAW', '199.99');
+        $this->createRecipe($productId, $ingredientId, '1.000000');
+        $this->createBalance($accountId, $ingredientId, '10.000000', '0.000000');
+        $addressId = $this->createConfirmedAddress($profileId);
+        $cartId = $this->createCart($profileId);
+        DB::table('cart_items')->insert([
+            'cart_id' => $cartId,
+            'product_id' => $productId,
+            'quantity' => 1,
+            'created_at' => self::TIMESTAMP,
+            'updated_at' => self::TIMESTAMP,
+        ]);
+        DB::table('inventory_accounts')->where('id', $accountId)->update(['is_active' => false]);
+        $this->bindSuccessfulRoutingProvider();
+
+        $this->actingAs($user)
+            ->postJson('/api/checkout', [
+                'address_id' => $addressId,
+                'payment_method' => 'cod',
+                'selected_inventory_account_id' => $accountId,
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseHas('inventory_balances', [
+            'inventory_account_id' => $accountId,
+            'reserved_quantity' => '0.000000',
+        ]);
+    }
+
+    public function test_checkout_rejects_a_stale_location_selection_after_account_assignment_changes(): void
+    {
+        [$profileId, $user] = $this->createCustomer('checkout-account-reassigned@example.com');
+        $originalLocationId = $this->createLocation('CHECKOUT-ACCOUNT-ORIGINAL', 125.807000, 7.447000);
+        $newLocationId = $this->createLocation('CHECKOUT-ACCOUNT-NEW', 125.808000, 7.448000);
+        $accountId = $this->createBranchInventoryAccount($originalLocationId);
+        $ingredientId = $this->createIngredient('ACCOUNT-REASSIGNED-RICE');
+        $productId = $this->createProduct('ACCOUNT-REASSIGNED-SHAW', '199.99');
+        $this->createRecipe($productId, $ingredientId, '1.000000');
+        $this->createBalance($accountId, $ingredientId, '10.000000', '0.000000');
+        $addressId = $this->createConfirmedAddress($profileId);
+        $cartId = $this->createCart($profileId);
+        DB::table('cart_items')->insert([
+            'cart_id' => $cartId,
+            'product_id' => $productId,
+            'quantity' => 1,
+            'created_at' => self::TIMESTAMP,
+            'updated_at' => self::TIMESTAMP,
+        ]);
+        DB::table('inventory_accounts')->where('id', $accountId)->update(['location_id' => $newLocationId]);
+        $this->bindSuccessfulRoutingProvider();
+
+        $this->actingAs($user)
+            ->postJson('/api/checkout', [
+                'address_id' => $addressId,
+                'payment_method' => 'cod',
+                'selected_location_id' => $originalLocationId,
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseHas('inventory_balances', [
+            'inventory_account_id' => $accountId,
+            'reserved_quantity' => '0.000000',
+        ]);
+    }
+
+    public function test_checkout_rejects_a_mobile_cart_after_its_deployment_becomes_inactive(): void
+    {
+        [$profileId, $user] = $this->createCustomer('checkout-mobile-deployment-inactive@example.com');
+        $deploymentLocationId = $this->createLocation('CHECKOUT-MOBILE-DEPLOYMENT', 125.807000, 7.447000);
+        $mobileCartId = $this->createMobileCart('CHECKOUT-MOBILE-CART');
+        $accountId = (int) DB::table('inventory_accounts')->insertGetId([
+            'location_id' => null,
+            'mobile_cart_id' => $mobileCartId,
+            'is_active' => true,
+            'created_at' => self::TIMESTAMP,
+            'updated_at' => self::TIMESTAMP,
+        ]);
+        $deploymentId = DB::table('cart_deployments')->insertGetId([
+            'mobile_cart_id' => $mobileCartId,
+            'location_id' => $deploymentLocationId,
+            'status' => 'planned',
+            'scheduled_start_at' => '2026-11-30 07:00:00+00:00',
+            'scheduled_end_at' => '2026-11-30 23:00:00+00:00',
+            'started_at' => null,
+            'closed_at' => null,
+            'cancelled_at' => null,
+            'created_at' => self::TIMESTAMP,
+            'updated_at' => self::TIMESTAMP,
+        ]);
+        DB::table('cart_deployments')->where('id', $deploymentId)->update([
+            'status' => 'active',
+            'started_at' => '2026-11-30 07:00:00+00:00',
+        ]);
+        $ingredientId = $this->createIngredient('MOBILE-INACTIVE-RICE');
+        $productId = $this->createProduct('MOBILE-INACTIVE-SHAW', '199.99');
+        $this->createRecipe($productId, $ingredientId, '1.000000');
+        $this->createBalance($accountId, $ingredientId, '10.000000', '0.000000');
+        $addressId = $this->createConfirmedAddress($profileId);
+        $cartId = $this->createCart($profileId);
+        DB::table('cart_items')->insert([
+            'cart_id' => $cartId,
+            'product_id' => $productId,
+            'quantity' => 1,
+            'created_at' => self::TIMESTAMP,
+            'updated_at' => self::TIMESTAMP,
+        ]);
+        DB::table('cart_deployments')->where('id', $deploymentId)->update([
+            'status' => 'closed',
+            'closed_at' => self::TIMESTAMP,
+        ]);
+        $this->bindSuccessfulRoutingProvider();
+
+        $this->actingAs($user)
+            ->postJson('/api/checkout', [
+                'address_id' => $addressId,
+                'payment_method' => 'cod',
+                'selected_inventory_account_id' => $accountId,
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseHas('inventory_balances', [
+            'inventory_account_id' => $accountId,
+            'reserved_quantity' => '0.000000',
+        ]);
+    }
+
     public function test_saved_address_uses_customer_profile_name_and_cannot_be_changed_by_another_customer(): void
     {
         [$profileId, $owner] = $this->createCustomer('checkout-address-owner@example.com');
@@ -180,8 +354,8 @@ final class CheckoutFoundationTest extends TestCase
             'barangay_id' => $existingAddress->barangay_id,
             'landmark' => 'Near the public market',
             'delivery_instructions' => 'Call on arrival',
-            'latitude' => '7.447000',
-            'longitude' => '125.807000',
+            'latitude' => '7.435000',
+            'longitude' => '125.800100',
             'map_pin_confirmed' => true,
             'is_default' => true,
         ])->assertCreated();
@@ -201,8 +375,8 @@ final class CheckoutFoundationTest extends TestCase
                 'recipient_mobile_number' => '09170000000',
                 'full_address' => 'Unauthorized change',
                 'barangay_id' => $existingAddress->barangay_id,
-                'latitude' => '7.447000',
-                'longitude' => '125.807000',
+                'latitude' => '7.435000',
+                'longitude' => '125.800100',
                 'map_pin_confirmed' => true,
             ])
             ->assertNotFound();
@@ -211,7 +385,7 @@ final class CheckoutFoundationTest extends TestCase
     public function test_insufficient_inventory_creates_no_order_or_reservation(): void
     {
         [$profileId, $user] = $this->createCustomer('checkout-insufficient@example.com');
-        $locationId = $this->createLocation('CHECKOUT-BRANCH-002', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-BRANCH-002', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('LOW-RICE');
         $productId = $this->createProduct('LOW-SHAW', '120.00');
@@ -264,7 +438,7 @@ final class CheckoutFoundationTest extends TestCase
     public function test_routing_failure_prevents_checkout_without_manager_override(): void
     {
         [$profileId, $user] = $this->createCustomer('checkout-routing@example.com');
-        $locationId = $this->createLocation('CHECKOUT-BRANCH-003', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-BRANCH-003', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('ROUTE-RICE');
         $productId = $this->createProduct('ROUTE-SHAW', '100.00');
@@ -320,7 +494,7 @@ final class CheckoutFoundationTest extends TestCase
         ]);
 
         [$profileId, $user] = $this->createCustomer('checkout-routing-timeout@example.com');
-        $locationId = $this->createLocation('CHECKOUT-BRANCH-TIMEOUT', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-BRANCH-TIMEOUT', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('ROUTE-TIMEOUT-RICE');
         $productId = $this->createProduct('ROUTE-TIMEOUT-SHAW', '100.00');
@@ -361,7 +535,7 @@ final class CheckoutFoundationTest extends TestCase
         DB::table('app_settings')
             ->where('key', 'gcash_payment_deadline_minutes')
             ->update(['value' => '30', 'updated_at' => self::TIMESTAMP]);
-        $locationId = $this->createLocation('CHECKOUT-BRANCH-004', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-BRANCH-004', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('GCASH-RICE');
         $productId = $this->createProduct('GCASH-SHAW', '99.99');
@@ -438,7 +612,7 @@ final class CheckoutFoundationTest extends TestCase
     public function test_checkout_uses_full_food_subtotal_and_delivery_fee_without_discounts(): void
     {
         [$profileId, $user] = $this->createCustomer('checkout-standard-price@example.com');
-        $locationId = $this->createLocation('CHECKOUT-STANDARD-001', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-STANDARD-001', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('STANDARD-RICE');
         $productId = $this->createProduct('STANDARD-SHAW', '199.99');
@@ -504,7 +678,7 @@ final class CheckoutFoundationTest extends TestCase
             ->where('key', 'gcash_payment_deadline_minutes')
             ->update(['value' => '30', 'updated_at' => self::TIMESTAMP]);
         $this->configureGcashAccount();
-        $locationId = $this->createLocation('CHECKOUT-CANCEL-001', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-CANCEL-001', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('CANCEL-RICE');
         $productId = $this->createProduct('CANCEL-SHAW', '100.00');
@@ -594,7 +768,7 @@ final class CheckoutFoundationTest extends TestCase
             ->where('key', 'gcash_payment_deadline_minutes')
             ->update(['value' => '30', 'updated_at' => self::TIMESTAMP]);
         $this->configureGcashAccount();
-        $locationId = $this->createLocation('CHECKOUT-EXPIRE-001', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-EXPIRE-001', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('EXPIRE-RICE');
         $productId = $this->createProduct('EXPIRE-SHAW', '100.00');
@@ -650,7 +824,7 @@ final class CheckoutFoundationTest extends TestCase
     public function test_preparation_start_commits_reserved_ingredients(): void
     {
         [$profileId, $user] = $this->createCustomer('checkout-prepare@example.com');
-        $locationId = $this->createLocation('CHECKOUT-PREPARE-001', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-PREPARE-001', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('PREPARE-RICE');
         $productId = $this->createProduct('PREPARE-SHAW', '100.00');
@@ -700,7 +874,7 @@ final class CheckoutFoundationTest extends TestCase
             ->where('key', 'gcash_payment_deadline_minutes')
             ->update(['value' => '30', 'updated_at' => self::TIMESTAMP]);
         $this->configureGcashAccount();
-        $locationId = $this->createLocation('CHECKOUT-MANAGER-CANCEL-001', 121.000000, 14.000000);
+        $locationId = $this->createLocation('CHECKOUT-MANAGER-CANCEL-001', 125.807000, 7.447000);
         $accountId = $this->createBranchInventoryAccount($locationId);
         $ingredientId = $this->createIngredient('MANAGER-CANCEL-RICE');
         $productId = $this->createProduct('MANAGER-CANCEL-SHAW', '100.00');
@@ -811,13 +985,9 @@ final class CheckoutFoundationTest extends TestCase
 
     private function createConfirmedAddress(int $profileId): int
     {
-        $barangayId = DB::table('barangays')->insertGetId([
-            'name' => 'Checkout Barangay '.uniqid(),
-            'code' => null,
-            'is_active' => true,
-            'created_at' => self::TIMESTAMP,
-            'updated_at' => self::TIMESTAMP,
-        ]);
+        $barangayId = (int) DB::table('barangays')
+            ->where('code', '1102319022')
+            ->value('id');
         $managerId = $this->createManager();
         $zoneId = DB::table('delivery_zones')->insertGetId([
             'name' => 'Checkout Zone '.uniqid(),
@@ -845,8 +1015,8 @@ final class CheckoutFoundationTest extends TestCase
             'barangay_id' => $barangayId,
             'landmark' => null,
             'delivery_instructions' => null,
-            'latitude' => '14.000000',
-            'longitude' => '121.000000',
+            'latitude' => '7.435000',
+            'longitude' => '125.800100',
             'map_pin_confirmed_at' => self::TIMESTAMP,
             'is_default' => true,
             'created_at' => self::TIMESTAMP,
@@ -918,6 +1088,18 @@ final class CheckoutFoundationTest extends TestCase
             'name' => $code,
             'unit' => 'gram',
             'is_active' => true,
+            'created_at' => self::TIMESTAMP,
+            'updated_at' => self::TIMESTAMP,
+        ]);
+    }
+
+    private function createMobileCart(string $assetCode): int
+    {
+        return (int) DB::table('mobile_carts')->insertGetId([
+            'asset_code' => $assetCode,
+            'status' => 'in_service',
+            'status_changed_at' => self::TIMESTAMP,
+            'retired_at' => null,
             'created_at' => self::TIMESTAMP,
             'updated_at' => self::TIMESTAMP,
         ]);

@@ -5,6 +5,7 @@ import useDebouncedValue from '../../../hooks/useDebouncedValue.js'
 
 const isMainBranch = (account) => account.location_type === 'permanent_branch'
   && !account.mobile_cart_id
+  && account.location_status !== 'closed'
   && account.location_name?.trim().toLowerCase() === 'visayan village'
 
 export default function ManagerInventoryPage() {
@@ -17,6 +18,7 @@ export default function ManagerInventoryPage() {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 300)
   const [accountId, setAccountId] = useState('')
+  const [filterAccountId, setFilterAccountId] = useState('')
   const [operation, setOperation] = useState('receipt')
   const [movement, setMovement] = useState({
     inventory_account_id: '',
@@ -37,7 +39,7 @@ export default function ManagerInventoryPage() {
   const loadInventory = useCallback(async () => {
     const params = {}
     if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
-    if (accountId) params.inventory_account_id = accountId
+    if (filterAccountId) params.inventory_account_id = filterAccountId
     const controller = new AbortController()
     inventoryController.current?.abort()
     inventoryController.current = controller
@@ -51,13 +53,13 @@ export default function ManagerInventoryPage() {
         if (!controller.signal.aborted) setLoading(false)
       }
     }
-  }, [accountId, debouncedSearch])
+  }, [filterAccountId, debouncedSearch])
 
   useEffect(() => {
     let active = true
     const params = {}
     if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
-    if (accountId) params.inventory_account_id = accountId
+    if (filterAccountId) params.inventory_account_id = filterAccountId
     const controller = new AbortController()
     inventoryController.current?.abort()
     inventoryController.current = controller
@@ -94,7 +96,7 @@ export default function ManagerInventoryPage() {
       active = false
       inventoryController.current?.abort()
     }
-  }, [accountId, debouncedSearch])
+  }, [filterAccountId, debouncedSearch])
 
   const refresh = async () => {
     setError('')
@@ -125,7 +127,7 @@ export default function ManagerInventoryPage() {
       payload.inventory_account_id = movement.inventory_account_id
       payload.quantity = movement.quantity
     } else if (operation === 'transfer') {
-      payload.source_inventory_account_id = movement.source_inventory_account_id
+      payload.source_inventory_account_id = sourceAccountId
       payload.target_inventory_account_id = movement.target_inventory_account_id
       payload.quantity = movement.quantity
     } else {
@@ -166,8 +168,12 @@ export default function ManagerInventoryPage() {
         ? `${account.location_name} · Branch`
       : account.location_name
   const mobileCartAccounts = inventory.accounts.filter((account) => account.mobile_cart_id && account.is_active)
-  const mainBranchAccounts = inventory.accounts.filter((account) => account.location_type === 'permanent_branch' && !account.mobile_cart_id && account.is_active)
+  const mainBranchAccounts = inventory.accounts.filter((account) => account.location_type === 'permanent_branch'
+    && account.location_status !== 'closed'
+    && !account.mobile_cart_id
+    && account.is_active)
   const defaultMainBranch = mainBranchAccounts.find(isMainBranch) ?? mainBranchAccounts[0]
+  const sourceAccountId = movement.source_inventory_account_id || String(defaultMainBranch?.id ?? '')
   const selectedCartAccount = mobileCartAccounts.find((account) => Number(account.id) === Number(accountId))
   const mobileCartBalance = (accountId) => inventory.balances
     .filter((balance) => Number(balance.inventory_account_id) === Number(accountId))
@@ -249,7 +255,7 @@ export default function ManagerInventoryPage() {
                   className="select"
                   onChange={(event) => setMovement({ ...movement, source_inventory_account_id: event.target.value })}
                   required
-                  value={movement.source_inventory_account_id}
+                  value={sourceAccountId}
                 >
                   <option value="">Select source</option>
                   {(selectedCartAccount ? mainBranchAccounts : activeAccounts).map((account) => (
@@ -398,6 +404,7 @@ export default function ManagerInventoryPage() {
                 const branchAccount = mainBranchAccounts.find((account) => String(account.id) === nextAccountId)
                 setAccountId(nextAccountId)
                 if (cartAccount) {
+                  setFilterAccountId('')
                   setOperation('transfer')
                   setMovement((current) => ({
                     ...current,
@@ -407,6 +414,7 @@ export default function ManagerInventoryPage() {
                     reason: `Replenishment to ${cartAccount.mobile_cart_name ?? cartAccount.mobile_cart_code} from ${defaultMainBranch?.location_name ?? 'main branch'}`,
                   }))
                 } else {
+                  setFilterAccountId(nextAccountId)
                   const targetAccountId = branchAccount?.id
                     ? String(branchAccount.id)
                     : String(defaultMainBranch?.id ?? '')
@@ -420,7 +428,7 @@ export default function ManagerInventoryPage() {
                   }))
                 }
               }}
-              value={accountId}
+              value={filterAccountId}
             >
               <option value="">All accounts</option>
               {inventory.accounts.map((account) => (

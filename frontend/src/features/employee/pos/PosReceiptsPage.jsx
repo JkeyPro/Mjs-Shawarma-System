@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { api } from '../../../api/client.js'
+import { downloadReceipt } from '../../../api/downloadReceipt.js'
 import { apiErrorMessage, localDateTime, peso } from './posHelpers.js'
 
 export default function PosReceiptsPage() {
@@ -48,6 +49,8 @@ export default function PosReceiptsPage() {
 }
 
 function ReceiptModal({ order, onClose }) {
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
   const subtotal = Number(order.subtotal_snapshot ?? order.final_total_snapshot ?? 0)
   const total = Number(order.final_total_snapshot ?? 0)
   const paymentMethod = order.payment?.method === 'cod'
@@ -55,6 +58,18 @@ function ReceiptModal({ order, onClose }) {
     : order.payment?.method === 'gcash'
       ? 'GCash'
       : order.payment?.method ?? 'Payment unavailable'
+
+  const downloadOrderReceipt = async () => {
+    setDownloading(true)
+    setDownloadError('')
+    try {
+      await downloadReceipt(order.id)
+    } catch (requestError) {
+      setDownloadError(requestError.response?.data?.message ?? 'The receipt could not be downloaded.')
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   return (
     <div className="receipt-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
@@ -78,17 +93,29 @@ function ReceiptModal({ order, onClose }) {
             </div>
           ))}
           <div className="receipt-divider" />
-          <div className="receipt-total-row"><span>Subtotal</span><span>{peso.format(subtotal)}</span></div>
-          <div className="receipt-total-row receipt-grand-total"><strong>TOTAL</strong><strong>{peso.format(total)}</strong></div>
-          {order.payment?.method === 'cash' && (
+          {order.order_channel === 'online' ? (
             <>
-              <div className="receipt-total-row"><span>Cash received</span><span>{peso.format(Number(order.payment.cash_received ?? 0))}</span></div>
-              <div className="receipt-total-row"><span>Change</span><span>{peso.format(Number(order.payment.change_amount ?? 0))}</span></div>
+              <div className="receipt-total-row"><span>Item subtotal</span><span>{peso.format(subtotal)}</span></div>
+              <div className="receipt-total-row"><span>Delivery fee</span><span>{peso.format(Number(order.delivery_fee_snapshot ?? 0))}</span></div>
+              <div className="receipt-total-row receipt-grand-total"><strong>TOTAL</strong><strong>{peso.format(total)}</strong></div>
+            </>
+          ) : (
+            <>
+              <div className="receipt-total-row receipt-grand-total"><strong>ITEM TOTAL</strong><strong>{peso.format(subtotal)}</strong></div>
+              {order.payment?.method === 'cash' && order.payment.cash_received != null && (
+                <>
+                  <div className="receipt-total-row"><span>Cash received</span><span>{peso.format(Number(order.payment.cash_received))}</span></div>
+                  <div className="receipt-total-row receipt-change-row"><span>Change</span><span>{peso.format(Number(order.payment.change_amount ?? 0))}</span></div>
+                </>
+              )}
             </>
           )}
           <p className="receipt-thanks"><strong>Thank you for choosing MJ's!</strong><br /><span>Always Best. See you again soon.</span></p>
         </div>
-        <a className="button block" href={`/api/orders/${order.id}/receipt`} rel="noreferrer" target="_blank">Download PDF receipt</a>
+        {downloadError && <p className="form-error" role="alert">{downloadError}</p>}
+        <button className="button block" disabled={downloading} onClick={downloadOrderReceipt} type="button">
+          {downloading ? 'Downloading…' : 'Download PDF receipt'}
+        </button>
       </section>
     </div>
   )

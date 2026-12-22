@@ -21,6 +21,7 @@ class OrderLifecycleService
                 && ! $employee->hasRole('manager'))) {
             abort(403, 'An active employee with preparation access is required.');
         }
+
         return DB::transaction(function () use ($orderId, $employee, $toStatus): array {
             $order = $this->lockOrder($orderId);
             $this->authorizeLocation($employee, (int) $order->assigned_location_id);

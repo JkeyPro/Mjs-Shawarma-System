@@ -24,8 +24,8 @@ final class ManagerLocationTest extends TestCase
             'location_code' => 'manager-location',
             'name' => 'Manager Location',
             'location_type' => 'permanent_branch',
-            'latitude' => '14.600000',
-            'longitude' => '120.980000',
+            'latitude' => '7.447000',
+            'longitude' => '125.807000',
             'coordinates_confirmed' => true,
         ])->assertCreated()
             ->json('location_id');
@@ -46,8 +46,9 @@ final class ManagerLocationTest extends TestCase
 
         $cartId = (int) $this->postJson('/api/manager/mobile-carts', [
             'asset_code' => 'manager-cart',
-            'latitude' => '14.610000',
-            'longitude' => '120.990000',
+            'name' => 'Manager Cart',
+            'latitude' => '7.448000',
+            'longitude' => '125.808000',
             'coordinates_confirmed' => true,
         ])->assertCreated()
             ->json('mobile_cart_id');

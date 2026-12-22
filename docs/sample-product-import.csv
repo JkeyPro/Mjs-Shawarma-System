@@ -1,0 +1,11 @@
+name,category,price,description,available
+Chicken Shawarma,Shawarma,120.00,Classic chicken shawarma wrap,true
+Beef Shawarma,Shawarma,140.00,Seasoned beef shawarma wrap,true
+Mixed Shawarma,Shawarma,150.00,Chicken and beef shawarma wrap,true
+Cheese Shawarma,Shawarma,135.00,Chicken shawarma with melted cheese,true
+Spicy Chicken Shawarma,Shawarma,125.00,Spicy chicken shawarma wrap,true
+French Fries,Sides,80.00,Crispy seasoned french fries,true
+Cheese Fries,Sides,105.00,Fries topped with melted cheese,true
+Loaded Fries,Sides,150.00,Fries topped with chicken shawarma and garlic sauce,true
+Bottled Water,Drinks,25.00,Chilled bottled drinking water,true
+Soft Drink,Drinks,45.00,Chilled regular soft drink,true

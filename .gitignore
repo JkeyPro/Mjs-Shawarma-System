@@ -34,10 +34,3 @@ Thumbs.db
 
 # PostgreSQL test output
 pgsql-test-output.txt
-
-github-auth.txt
-github-composer.txt
-github-context.txt
-local-auth.txt
-local-composer.txt
-local-context.txt

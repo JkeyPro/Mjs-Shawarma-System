@@ -58,6 +58,9 @@ class JustRoutingProvider implements RoutingProvider
                 'place_id' => isset($result['place_id'])
                     ? (string) $result['place_id']
                     : null,
+                'components' => is_array($result['components'] ?? null)
+                    ? $result['components']
+                    : (is_array($result['address'] ?? null) ? $result['address'] : []),
             ];
         }
 

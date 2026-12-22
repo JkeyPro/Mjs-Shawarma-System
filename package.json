@@ -5,8 +5,5 @@
   "scripts": {
     "lint": "npm --prefix frontend run lint",
     "build": "npm --prefix frontend run build"
-  },
-  "dependencies": {
-    "lucide-react": "^1.91.0"
   }
 }

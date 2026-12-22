@@ -6,7 +6,6 @@ use App\Models\Employee;
 use App\Services\ManagerLocationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ManagerLocationController extends Controller
@@ -41,7 +40,7 @@ class ManagerLocationController extends Controller
     {
         $this->manager($request);
         if (is_string($request->input('location_code'))) {
-            $request->merge(['location_code' => mb_strtoupper(trim($request->input('location_code')))]);
+            $request->merge(['location_code' => $this->normalizeLocationCode($request->input('location_code'))]);
         }
         $data = $request->validate([
             'location_code' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/', 'unique:locations,location_code'],
@@ -49,14 +48,18 @@ class ManagerLocationController extends Controller
             'location_type' => ['required', 'in:permanent_branch,temporary_event'],
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
-            'coordinates_confirmed' => ['required', 'accepted'],
         ]);
-        $this->requireConfirmedCoordinates($data);
+        $this->requireCoordinatePair($data);
         $this->requireTagumCoordinates($data);
 
         return response()->json([
             'location_id' => $this->locations->createLocation($data),
         ], 201);
+    }
+
+    private function normalizeLocationCode(string $value): string
+    {
+        return mb_strtoupper((string) preg_replace('/[\s_]+/', '-', trim($value)));
     }
 
     public function updateLocation(Request $request, int $location): JsonResponse
@@ -67,9 +70,8 @@ class ManagerLocationController extends Controller
             'status' => ['sometimes', 'required', 'in:active,closed'],
             'latitude' => ['sometimes', 'required', 'numeric', 'between:-90,90', 'required_with:longitude'],
             'longitude' => ['sometimes', 'required', 'numeric', 'between:-180,180', 'required_with:latitude'],
-            'coordinates_confirmed' => ['required_with:latitude,longitude', 'accepted'],
         ]);
-        $this->requireConfirmedCoordinates($data);
+        $this->requireCoordinatePair($data);
         $this->requireTagumCoordinates($data);
         $this->locations->updateLocation($location, $data);
 
@@ -88,9 +90,8 @@ class ManagerLocationController extends Controller
             'details' => ['nullable', 'string', 'max:1000'],
             'latitude' => ['sometimes', 'required', 'numeric', 'between:-90,90'],
             'longitude' => ['sometimes', 'required', 'numeric', 'between:-180,180'],
-            'coordinates_confirmed' => ['required_with:latitude,longitude', 'accepted'],
         ]);
-        $this->requireConfirmedCoordinates($data);
+        $this->requireCoordinatePair($data);
         $this->requireTagumCoordinates($data);
 
         return response()->json([
@@ -107,9 +108,8 @@ class ManagerLocationController extends Controller
             'status' => ['sometimes', 'required', 'in:in_service,maintenance,retired'],
             'latitude' => ['sometimes', 'required', 'numeric', 'between:-90,90', 'required_with:longitude'],
             'longitude' => ['sometimes', 'required', 'numeric', 'between:-180,180', 'required_with:latitude'],
-            'coordinates_confirmed' => ['required_with:latitude,longitude', 'accepted'],
         ]);
-        $this->requireConfirmedCoordinates($data);
+        $this->requireCoordinatePair($data);
         $this->requireTagumCoordinates($data);
         $this->locations->updateMobileCart($mobileCart, $data);
 
@@ -169,16 +169,11 @@ class ManagerLocationController extends Controller
         return $employee;
     }
 
-    private function requireConfirmedCoordinates(array $data): void
+    private function requireCoordinatePair(array $data): void
     {
         if (array_key_exists('latitude', $data) !== array_key_exists('longitude', $data)) {
             throw ValidationException::withMessages([
                 'latitude' => 'Latitude and longitude must be provided together.',
-            ]);
-        }
-        if (array_key_exists('latitude', $data) && ! ($data['coordinates_confirmed'] ?? false)) {
-            throw ValidationException::withMessages([
-                'coordinates_confirmed' => 'Confirm the location coordinates before saving them.',
             ]);
         }
     }

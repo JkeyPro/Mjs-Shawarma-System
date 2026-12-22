@@ -47,6 +47,45 @@
   gap: 16px;
 }
 
+.manager-product-form-wrapper {
+  display: contents;
+}
+
+.manager-product-modal-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: rgb(20 14 12 / 58%);
+}
+
+.manager-product-guide {
+  order: 1;
+}
+
+.manager-product-setup-grid {
+  order: 2;
+}
+
+.manager-product-form-panel {
+  order: 3;
+}
+
+.manager-product-modal-backdrop .manager-product-form-panel {
+  width: min(920px, 100%);
+  max-height: calc(100vh - 48px);
+  margin: auto;
+  overflow-y: auto;
+  box-shadow: 0 24px 80px rgb(20 14 12 / 28%);
+}
+
+.manager-product-list-panel {
+  order: 4;
+}
+
 .manager-product-setup-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
 }
@@ -155,11 +194,39 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--white);
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.manager-product-card:hover,
+.manager-product-card:focus-visible {
+  border-color: rgb(237 8 8 / 48%);
+  box-shadow: 0 10px 24px rgb(20 14 12 / 10%);
+  outline: none;
+  transform: translateY(-1px);
 }
 
 .manager-product-card-copy {
   flex: 1;
   min-width: 0;
+}
+
+.manager-product-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.manager-product-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.manager-product-delete-button {
+  color: var(--red);
 }
 
 .manager-product-card-copy p {
@@ -175,6 +242,19 @@
   place-items: center;
   color: var(--red);
   font-weight: 800;
+}
+
+.manager-product-import-defer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.manager-product-import-defer input {
+  accent-color: var(--red);
 }
 
 @media (max-width: 640px) {

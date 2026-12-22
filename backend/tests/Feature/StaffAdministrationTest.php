@@ -200,7 +200,7 @@ final class StaffAdministrationTest extends TestCase
             ->assertJsonPath('order.order_status', 'ready');
         $this->patchJson("/api/orders/{$otherOrderId}/status", ['status' => 'preparing'])
             ->assertForbidden();
-        $this->assertDatabaseHas('orders', ['id' => $assignedOrderId, 'status' => 'preparing']);
+        $this->assertDatabaseHas('orders', ['id' => $assignedOrderId, 'status' => 'ready']);
     }
 
     private function createEmployee(string $roleName): array

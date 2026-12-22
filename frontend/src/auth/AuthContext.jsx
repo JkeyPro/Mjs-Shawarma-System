@@ -35,9 +35,10 @@ export function AuthProvider({ children }) {
         const requestUrl = requestError.config?.url
         const isAuthenticationSubmission = ['/auth/login', '/auth/register']
           .some((path) => requestUrl?.endsWith(path))
+        const isCurrentUserCheck = requestUrl?.endsWith('/auth/me')
 
         if (status === 401 && !isAuthenticationSubmission) {
-          invalidateInFlightGets()
+          if (!isCurrentUserCheck) invalidateInFlightGets()
           setUser(null)
           if (requestError.response?.data?.message !== 'Unauthenticated.') {
             setError(

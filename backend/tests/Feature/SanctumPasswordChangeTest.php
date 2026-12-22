@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -13,20 +14,12 @@ require_once __DIR__.'/../Support/require_pgsql_test_database.php';
 
 final class SanctumPasswordChangeTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
         config(['app.key' => 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=']);
-        DB::beginTransaction();
-    }
-
-    protected function tearDown(): void
-    {
-        if (DB::transactionLevel() > 0) {
-            DB::rollBack();
-        }
-
-        parent::tearDown();
     }
 
     public function test_manager_password_change_revokes_only_the_managers_tokens_and_login_logout_still_work(): void

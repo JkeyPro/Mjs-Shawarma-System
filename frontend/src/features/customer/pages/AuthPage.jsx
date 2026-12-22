@@ -45,13 +45,9 @@ export default function AuthPage({ mode }) {
         : await login({ email: values.email, password: values.password })
       navigate(getPostLoginPath(nextUser, safeReturnTo), { replace: true })
     } catch (requestError) {
-      const validationErrors = requestError.response?.data?.errors
-      const firstValidationError = validationErrors
-        ? Object.values(validationErrors).flat()[0]
-        : null
       setError(
         requestError.response?.data?.message
-        ?? firstValidationError
+        ?? requestError.response?.data?.errors?.email?.[0]
         ?? 'We could not complete your request. Please check your details and try again.',
       )
     } finally {

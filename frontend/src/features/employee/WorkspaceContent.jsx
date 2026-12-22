@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import EmptyState from '../../components/feedback/EmptyState.jsx'
+import EmployeeAccountPage from './EmployeeAccountPage.jsx'
 
 const ManagerOrdersPage = lazy(() => import('./manager/ManagerOrdersPage.jsx'))
 const ManagerOverviewPage = lazy(() => import('./manager/ManagerOverviewPage.jsx'))
@@ -40,6 +41,10 @@ export default function WorkspaceContent({ workspace, page, onNavigate }) {
 
   if (workspace === 'cashier' && page === 'dashboard') {
     return loadedPage(<CashierDashboardPage />)
+  }
+
+  if (workspace === 'cashier' && page === 'cashier-account') {
+    return loadedPage(<EmployeeAccountPage />)
   }
 
   if (workspace === 'manager' && page === 'orders') {

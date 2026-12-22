@@ -32,17 +32,6 @@ services:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_URL: http://localhost:8000
-<<<<<<< HEAD
-      APP_KEY: ${APP_KEY:-base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
-      SESSION_DRIVER: file
-      DB_CONNECTION: pgsql
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_DATABASE: ${POSTGRES_DB:?Copy .env.example to .env first}
-      DB_USERNAME: ${POSTGRES_USER:?Copy .env.example to .env first}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
-    command: sh -lc "composer install --no-interaction --prefer-dist && php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8000"
-=======
       APP_KEY: ${APP_KEY:?Configure APP_KEY in .env}
       DB_CONNECTION: pgsql
       DB_HOST: db
@@ -56,12 +45,27 @@ services:
       PHP_CLI_SERVER_WORKERS: "4"
     # Laravel requires --no-reload to enable PHP_CLI_SERVER_WORKERS.
     command: php artisan serve --host=0.0.0.0 --port=8000 --no-reload
->>>>>>> origin/develop
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    environment:
+      VITE_API_URL: http://backend:8000/api
+    command: npm run dev -- --host 0.0.0.0
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
 
   backend-migrate:
     build:
@@ -126,6 +130,5 @@ services:
 
 volumes:
   postgres_data:
-    name: mjsshawarmasystem_postgres_data
   backend_vendor:
-    name: mjsshawarmasystem_backend_vendor
+  frontend_node_modules:

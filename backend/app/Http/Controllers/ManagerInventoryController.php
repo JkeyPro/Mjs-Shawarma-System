@@ -166,6 +166,7 @@ class ManagerInventoryController extends Controller
                 'inventory_accounts.location_id',
                 'locations.name as location_name',
                 'locations.location_type',
+                'locations.status as location_status',
                 'inventory_accounts.mobile_cart_id',
                 'mobile_carts.asset_code as mobile_cart_code',
                 'mobile_carts.name as mobile_cart_name',

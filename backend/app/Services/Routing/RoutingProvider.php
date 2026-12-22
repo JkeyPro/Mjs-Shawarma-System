@@ -5,7 +5,7 @@ namespace App\Services\Routing;
 interface RoutingProvider
 {
     /**
-     * @return array<int, array{lon:float,lat:float,formatted:string,place_id:?string}>|null
+     * @return array<int, array{lon:float,lat:float,formatted:string,place_id:?string,components?:array<string,mixed>}>|null
      */
     public function geocode(string $text): ?array;
 

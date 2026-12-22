@@ -126,8 +126,9 @@ final class ManagerReportsTest extends TestCase
             ->assertJsonPath('reports.sales.refunds_issued_amount_php', '20.00')
             ->assertJsonPath('reports.products.0.quantity_sold', 2)
             ->assertJsonPath('reports.products.0.gross_item_amount_php', '100.00')
-            ->assertJsonPath('reports.inventory.0.on_hand_quantity_delta', '5.000000')
-            ->assertJsonPath('reports.locations.0.completed_order_count', 1)
+            ->assertJsonMissingPath('reports.inventory')
+            ->assertJsonMissingPath('reports.locations')
+            ->assertJsonMissingPath('reports.payments')
             ->assertJsonPath('reports.delivery.success_rate_percent', '100.00');
 
         $this->assertStringNotContainsString('09170000000', $response->getContent());
