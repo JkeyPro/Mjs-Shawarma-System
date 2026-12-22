@@ -8,8 +8,14 @@ RUN apt-get update \
         libonig-dev \
         libpq-dev \
         libzip-dev \
+        libpng-dev \
+        libjpeg62-turbo-dev \
+        libfreetype6-dev \
         unzip \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install \
+        bcmath \
+        gd \
         intl \
         mbstring \
         pdo_pgsql \
