@@ -1,9 +1,9 @@
 name: Frontend CI
 
 on:
+  # Pushes to main run this through deploy.yml instead (always, then deploy).
   push:
     branches:
-      - main
       - develop
       - 'feature/**'
     paths:
@@ -17,6 +17,7 @@ on:
       - 'frontend/**'
       - '.github/workflows/frontend.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

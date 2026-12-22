@@ -102,7 +102,8 @@ class BarangayBoundaryValidator
 
     /**
      * Return 1 when inside, 0 when outside, and -1 when on the ring boundary.
-     * @param array<int, array{0:int|float,1:int|float}> $ring
+     *
+     * @param  array<int, array{0:int|float,1:int|float}>  $ring
      */
     private function ringContainsPoint(array $ring, float $longitude, float $latitude): int
     {
