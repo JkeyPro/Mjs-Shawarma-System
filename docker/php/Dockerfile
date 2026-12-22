@@ -1,17 +1,7 @@
 
-FROM node:22-alpine AS frontend-build
+FROM php:8.4-fpm
 
-WORKDIR /frontend
-
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
-
-COPY frontend/ ./
-RUN npm run build
-
-
-FROM php:8.4-cli AS app
-
+# Install system dependencies and PHP extensions
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libicu-dev \
@@ -20,38 +10,29 @@ RUN apt-get update \
         libzip-dev \
         unzip \
     && docker-php-ext-install \
-        bcmath \
         intl \
         mbstring \
         pdo_pgsql \
         zip \
     && rm -rf /var/lib/apt/lists/*
 
+# Install Composer
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
-ENV COMPOSER_ALLOW_SUPERUSER=1
+# Install dependencies into the image. Compose mounts vendor into a named
+# Docker volume so Windows bind-mount file scanning does not affect every PHP
+# request, while the application source remains live-mounted for development.
+COPY backend/composer.json backend/composer.lock /tmp/composer/
+RUN cd /tmp/composer \
+    && composer install --no-interaction --no-progress --prefer-dist --no-scripts \
+    && mkdir -p /var/www/html \
+    && cp -a vendor /var/www/html/vendor \
+    && rm -rf /tmp/composer
 
+# Laravel accepts product images up to 5 MB. Keep PHP's multipart limits above
+# that value so PHP does not discard the upload before Laravel can validate it.
+COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
+COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+
+# Set Laravel working directory
 WORKDIR /var/www/html
-
-COPY backend/ ./
-
-RUN mkdir -p \
-        storage/framework/cache/data \
-        storage/framework/sessions \
-        storage/framework/views \
-        storage/logs \
-        bootstrap/cache \
-    && composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader \
-    && chown -R www-data:www-data storage bootstrap/cache
-
-COPY --from=frontend-build /frontend/dist/ ./public/
-
-ENV PORT=3000 \
-    PHP_CLI_SERVER_WORKERS=1 \
-    LOG_CHANNEL=stderr
-
-EXPOSE 3000
-
-USER www-data
-
-CMD ["sh", "-c", "exec php artisan serve --host=0.0.0.0 --port=${PORT:-3000} --no-reload"]
