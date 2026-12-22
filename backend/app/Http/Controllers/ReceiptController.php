@@ -68,6 +68,7 @@ class ReceiptController extends Controller
             'payment' => $payment,
             'paymentAttempts' => $paymentAttempts,
             'promotions' => $promotions,
+            'logoBase64' => base64_encode((string) file_get_contents(public_path('images/mj-logo.png'))),
         ])->setPaper('a4')->download('receipt-'.$order->order_number.'.pdf');
     }
 

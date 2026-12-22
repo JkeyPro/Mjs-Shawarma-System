@@ -2,12 +2,11 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class BarangayBoundaryValidator
 {
-    /** @var array<string, string>|null */
+    /** @var array<string, array{type:string,coordinates:array}>|null */
     private ?array $geometries = null;
 
     public function contains(string $barangayCode, float $latitude, float $longitude): bool
@@ -28,28 +27,13 @@ class BarangayBoundaryValidator
                 return false;
             }
 
-            $result = DB::selectOne(
-                <<<'SQL'
-                    WITH boundary AS (
-                        SELECT ST_SetSRID(ST_GeomFromGeoJSON(?), 4326) AS geometry
-                    )
-                    SELECT ST_IsValid(geometry) AS valid,
-                           ST_Covers(
-                               geometry,
-                               ST_SetSRID(ST_Point(?, ?), 4326)
-                           ) AS covered
-                    FROM boundary
-                SQL,
-                [$geometry, $longitude, $latitude],
-            );
-
-            return (bool) ($result->valid ?? false) && (bool) ($result->covered ?? false);
+            return $this->geometryCoversPoint($geometry, $longitude, $latitude);
         } catch (Throwable) {
             return false;
         }
     }
 
-    private function geometryFor(string $barangayCode): ?string
+    private function geometryFor(string $barangayCode): ?array
     {
         if ($this->geometries === null) {
             $this->geometries = [];
@@ -74,11 +58,94 @@ class BarangayBoundaryValidator
 
                     return null;
                 }
-                $this->geometries[$code] = json_encode($geometry, JSON_THROW_ON_ERROR);
+                $this->geometries[$code] = $geometry;
             }
         }
 
         return $this->geometries[$barangayCode] ?? null;
+    }
+
+    /** @param array{type:string,coordinates:array} $geometry */
+    private function geometryCoversPoint(array $geometry, float $longitude, float $latitude): bool
+    {
+        $polygons = $geometry['type'] === 'Polygon'
+            ? [$geometry['coordinates']]
+            : $geometry['coordinates'];
+
+        foreach ($polygons as $polygon) {
+            $shell = $this->ringContainsPoint($polygon[0], $longitude, $latitude);
+            if ($shell === 0) {
+                continue;
+            }
+            if ($shell === -1) {
+                return true;
+            }
+
+            $insideHole = false;
+            foreach (array_slice($polygon, 1) as $hole) {
+                $holeState = $this->ringContainsPoint($hole, $longitude, $latitude);
+                if ($holeState === -1) {
+                    return true;
+                }
+                if ($holeState === 1) {
+                    $insideHole = true;
+                    break;
+                }
+            }
+            if (! $insideHole) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Return 1 when inside, 0 when outside, and -1 when on the ring boundary.
+     * @param array<int, array{0:int|float,1:int|float}> $ring
+     */
+    private function ringContainsPoint(array $ring, float $longitude, float $latitude): int
+    {
+        $inside = false;
+        $count = count($ring);
+        for ($index = 0, $previous = $count - 1; $index < $count; $previous = $index++) {
+            $x1 = (float) $ring[$previous][0];
+            $y1 = (float) $ring[$previous][1];
+            $x2 = (float) $ring[$index][0];
+            $y2 = (float) $ring[$index][1];
+
+            if ($this->pointOnSegment($longitude, $latitude, $x1, $y1, $x2, $y2)) {
+                return -1;
+            }
+
+            if (($y1 > $latitude) !== ($y2 > $latitude)) {
+                $crossingLongitude = $x1 + (($latitude - $y1) * ($x2 - $x1) / ($y2 - $y1));
+                if ($longitude < $crossingLongitude) {
+                    $inside = ! $inside;
+                }
+            }
+        }
+
+        return $inside ? 1 : 0;
+    }
+
+    private function pointOnSegment(
+        float $x,
+        float $y,
+        float $x1,
+        float $y1,
+        float $x2,
+        float $y2,
+    ): bool {
+        $crossProduct = (($y - $y1) * ($x2 - $x1)) - (($x - $x1) * ($y2 - $y1));
+        if (abs($crossProduct) > 1.0e-10) {
+            return false;
+        }
+
+        return $x >= min($x1, $x2) - 1.0e-10
+            && $x <= max($x1, $x2) + 1.0e-10
+            && $y >= min($y1, $y2) - 1.0e-10
+            && $y <= max($y1, $y2) + 1.0e-10;
     }
 
     private function isSupportedGeometry(array $geometry): bool

@@ -11,6 +11,7 @@ use App\Http\Controllers\CustomerProfileController;
 use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\ManagerCoverageController;
 use App\Http\Controllers\ManagerInventoryController;
+use App\Http\Controllers\ManagerIngredientImportController;
 use App\Http\Controllers\ManagerLocationController;
 use App\Http\Controllers\ManagerOperationsController;
 use App\Http\Controllers\ManagerProductCatalogController;
@@ -85,6 +86,8 @@ Route::middleware(['auth:sanctum', 'account.session'])->group(function (): void 
         ->whereNumber('product');
     Route::post('/manager/product-categories', [ManagerProductCatalogController::class, 'storeCategory']);
     Route::post('/manager/ingredients', [ManagerProductCatalogController::class, 'storeIngredient']);
+    Route::get('/manager/ingredients/export', [ManagerIngredientImportController::class, 'export']);
+    Route::post('/manager/ingredients/import', [ManagerIngredientImportController::class, 'import']);
     Route::get('/manager/staff', [ManagerStaffController::class, 'index']);
     Route::post('/manager/staff', [ManagerStaffController::class, 'store']);
     Route::put('/manager/staff/{employee}/role', [ManagerStaffController::class, 'updateRole'])

@@ -34,7 +34,6 @@ export default function ManagerProductsPage() {
   const [importFile, setImportFile] = useState(null)
   const [importing, setImporting] = useState(false)
   const [importSummary, setImportSummary] = useState(null)
-  const [deferIngredients, setDeferIngredients] = useState(true)
   const [catalogLoaded, setCatalogLoaded] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -234,7 +233,7 @@ export default function ManagerProductsPage() {
     }
   }
 
-  const importProducts = async (event) => {
+  const importIngredients = async (event) => {
     event.preventDefault()
     if (!importFile) return
 
@@ -243,15 +242,13 @@ export default function ManagerProductsPage() {
     setError('')
     const formData = new FormData()
     formData.append('file', importFile)
-    if (deferIngredients) formData.append('defer_ingredients', '1')
-
     try {
-      const { data: response } = await api.post('/manager/products/import', formData)
+      const { data: response } = await api.post('/manager/ingredients/import', formData)
       setImportSummary(response.import)
       setImportFile(null)
       await reloadCatalog()
     } catch (requestError) {
-      setError(apiErrorMessage(requestError, 'The product CSV could not be imported.'))
+      setError(apiErrorMessage(requestError, 'The ingredient CSV could not be imported.'))
     } finally {
       setImporting(false)
     }
@@ -499,15 +496,15 @@ export default function ManagerProductsPage() {
       <section className="panel panel-pad manager-product-import-panel">
         <div className="row manager-page-head">
           <div>
-            <p className="eyebrow">Catalog tools</p>
-            <h2>Product import CSV</h2>
+            <p className="eyebrow">Ingredient catalog tools</p>
+            <h2>Ingredient CSV import</h2>
           </div>
-          <a className="button ghost small" download href="/api/manager/products/export">CSV</a>
+          <a className="button ghost small" download href="/api/manager/ingredients/export">Download CSV</a>
         </div>
         <p className="small-text muted">
-          Download the current catalog, edit it, then import it. Valid rows are applied; invalid rows are skipped and listed below.
+          Download the current ingredient list or import a CSV with <code>ingredient_code</code>, <code>ingredient_name</code>, and <code>unit</code> columns. New ingredients are added; existing or invalid codes are skipped and listed below.
         </p>
-        <form className="manager-import-form" onSubmit={importProducts}>
+        <form className="manager-import-form" onSubmit={importIngredients}>
           <input
             accept=".csv,text/csv,text/plain"
             className="input"
@@ -515,17 +512,12 @@ export default function ManagerProductsPage() {
             type="file"
           />
           <button className="button small" disabled={!importFile || importing} type="submit">
-            {importing ? 'Importing…' : 'Import CSV'}
+            {importing ? 'Importing…' : 'Import ingredients'}
           </button>
         </form>
-        <label className="manager-product-import-defer">
-          <input checked={deferIngredients} onChange={(event) => setDeferIngredients(event.target.checked)} type="checkbox" />
-          Import rows without active recipes as inactive drafts
-        </label>
-        {deferIngredients && <p className="small-text muted">Drafts cannot be ordered or used in POS until you add their ingredients and activate them.</p>}
         {importSummary && (
           <div className="manager-import-summary" role="status">
-            <p><strong>{importSummary.created} created</strong> · <strong>{importSummary.updated} updated</strong> · <strong>{importSummary.drafted ?? 0} drafts</strong> · <strong>{importSummary.skipped} skipped</strong> of {importSummary.rows_seen} data rows.</p>
+            <p><strong>{importSummary.created} ingredients added</strong> · <strong>{importSummary.skipped} skipped</strong> of {importSummary.rows_seen} data rows.</p>
             {importSummary.issues?.length > 0 && (
               <ul>
                 {importSummary.issues.slice(0, 8).map((issue) => <li key={`${issue.row}-${issue.message}`}>Row {issue.row}: {issue.message}</li>)}

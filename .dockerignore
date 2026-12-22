@@ -1,8 +1,14 @@
 .git
-.env
+.reverhost.json
 **/node_modules
 **/vendor
 **/dist
 **/.env
 **/.env.*
-!**/.env.example
+**/storage/logs
+**/storage/framework/cache
+**/storage/framework/sessions
+**/storage/framework/views
+backend/storage/app/public/products
+backend/database/database.sqlite
+*.log

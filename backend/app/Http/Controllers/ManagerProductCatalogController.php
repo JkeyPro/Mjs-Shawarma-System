@@ -636,7 +636,7 @@ class ManagerProductCatalogController extends Controller
         $path = $image->storeAs(
             'products',
             Str::uuid().'.'.$extension,
-            'public',
+            config('filesystems.product_uploads_disk', 'public'),
         );
         if (! is_string($path) || $path === '') {
             throw new \RuntimeException('The product image could not be stored.');
@@ -656,7 +656,7 @@ class ManagerProductCatalogController extends Controller
             return;
         }
 
-        if (! Storage::disk('public')->delete($path)) {
+        if (! Storage::disk(config('filesystems.product_uploads_disk', 'public'))->delete($path)) {
             Log::warning('A managed product image could not be removed.', ['path' => $path]);
         }
     }

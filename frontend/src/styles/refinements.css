@@ -2205,6 +2205,22 @@ html {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+
+.cart-flow-step:hover,
+.cart-flow-step:focus-visible {
+  border-color: var(--red);
+  box-shadow: 0 8px 22px rgb(43 33 30 / 8%);
+}
+
+.cart-deploy-modal {
+  max-height: min(90vh, 900px);
+  overflow-y: auto;
 }
 
 .cart-flow-step b {
