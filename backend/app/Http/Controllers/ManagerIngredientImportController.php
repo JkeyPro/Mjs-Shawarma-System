@@ -66,6 +66,7 @@ class ManagerIngredientImportController extends Controller
         if ($missing !== []) {
             fclose($stream);
             $result['issues'][] = ['row' => 1, 'message' => 'Missing columns: '.implode(', ', $missing).'.'];
+
             return response()->json(['message' => 'The ingredient CSV was checked without importing rows.', 'import' => $result]);
         }
 
@@ -98,6 +99,7 @@ class ManagerIngredientImportController extends Controller
                     Ingredient::query()->create(['code' => $code, 'name' => $name, 'unit' => $unit, 'is_active' => true]);
                     $result['created']++;
                     $seenCodes[$code] = true;
+
                     continue;
                 } catch (QueryException) {
                     $issue = 'Code already exists; existing stock and recipes were left unchanged.';
@@ -112,6 +114,7 @@ class ManagerIngredientImportController extends Controller
         if ($result['rows_seen'] === 0) {
             $result['issues'][] = ['row' => 1, 'message' => 'Add ingredient rows below the code, name, and unit header.'];
         }
+
         return response()->json(['message' => 'Ingredient CSV import completed. Invalid and duplicate rows were skipped.', 'import' => $result]);
     }
 
@@ -119,6 +122,7 @@ class ManagerIngredientImportController extends Controller
     {
         $employee = $request->user()?->employee;
         abort_unless($employee instanceof Employee && $employee->terminated_at === null && $employee->hasRole('manager'), 403);
+
         return $employee;
     }
 }
