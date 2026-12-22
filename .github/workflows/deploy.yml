@@ -1,0 +1,78 @@
+name: Deploy
+
+# Runs after a pull request is merged into main:
+#   1. the full backend CI (ci.yml) and frontend CI (frontend.yml), with no
+#      path filters, so every merge is fully tested;
+#   2. if both pass, deploys to Reverhost and checks the live API.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  # Never cancel a deploy that is already running; queue the next one.
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: Backend CI
+    uses: ./.github/workflows/ci.yml
+
+  frontend:
+    name: Frontend CI
+    uses: ./.github/workflows/frontend.yml
+
+  deploy:
+    name: Deploy to Reverhost
+    needs:
+      - backend
+      - frontend
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://mj-shawarma-d11f91b0.reverhost.com
+    env:
+      REVER_TOKEN: ${{ secrets.REVER_TOKEN }}
+      REVER_APP: ${{ vars.REVER_APP || 'mj-shawarma-d11f91b0' }}
+      SITE_URL: https://mj-shawarma-d11f91b0.reverhost.com
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check deploy token
+        run: |
+          if [ -z "$REVER_TOKEN" ]; then
+            echo "::error::Missing REVER_TOKEN secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Install rever CLI
+        run: |
+          curl -fsSL https://reverhost.com/install.sh | sh
+          echo "$HOME/.reverhost/bin" >> "$GITHUB_PATH"
+
+      # Uploads the repository root (files in .gitignore are skipped) to the
+      # project linked in .reverhost.json and builds it with the Dockerfile
+      # stored on the Reverhost app (the repo copy is Dockerfile.rever).
+      - name: Deploy
+        run: |
+          rever --version
+          rever deploy --app "$REVER_APP" --json
+
+      - name: Smoke test live API
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS -m 10 "$SITE_URL/api/health"; then
+              echo
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$SITE_URL/api/health did not respond after deploy"
+          exit 1
