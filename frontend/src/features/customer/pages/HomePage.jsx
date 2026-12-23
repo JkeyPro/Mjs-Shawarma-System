@@ -40,7 +40,7 @@ export default function HomePage({ onNavigate }) {
             <span className="hero-kicker-mark" aria-hidden="true" />
             <span className="eyebrow">Fresh off the grill</span>
           </div>
-          <h1>Welcome<br /><span>Your new favorite.</span></h1>
+          <h1>Welcome<br /><span>Testing Changes.</span></h1>
           <p>Juicy shawarma, golden fries and a whole lot of flavor.</p>
           <div className="hero-actions">
             <button className="button" type="button" onClick={() => onNavigate('menu')}>
